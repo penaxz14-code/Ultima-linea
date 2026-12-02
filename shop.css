@@ -311,6 +311,58 @@
   cursor: not-allowed;
 }
 
+/* ---- filas de consumibles: Adrenalina, Ácido Corrosivo, Regeneración
+   Urgente. Mismo molde que .gearRow pero con nombre en letra grande y
+   un borde ámbar que las distingue de un vistazo de las mejoras fijas
+   de munición/recarga — son la fila que cambia el ritmo de la oleada. ---- */
+.gearRow.consumible {
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  padding: 8px 9px;
+  box-shadow:
+    inset 0 1px 0 rgba(206,228,196,0.07),
+    inset 0 -2px 0 rgba(0,0,0,0.55),
+    0 0 0 1px rgba(255,176,32,0.28);
+}
+.gearRow.consumible .gearIcon { width: 42px; height: 42px; }
+.gearRow.consumible .gearIcon svg { width: 30px; height: 30px; }
+.gearRow.consumible .gearInfo b {
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: #ffe4b0;
+  text-shadow: 0 1px 0 rgba(0,0,0,0.7);
+}
+.gearRow.consumible .gearInfo span:not(.itemTag) {
+  font-size: 9px;
+  line-height: 1.4;
+}
+.gearRow.consumible .itemTag {
+  font-size: 7.4px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: rgba(255,176,32,0.8);
+}
+.gearRow.consumible.activo {
+  opacity: 0.85;
+  box-shadow:
+    inset 0 1px 0 rgba(206,228,196,0.07),
+    inset 0 -2px 0 rgba(0,0,0,0.55),
+    0 0 0 1px rgba(125,255,77,0.4);
+}
+.gearRow.consumible.activo .gearBuy {
+  color: #cdeab0;
+  background: linear-gradient(180deg, rgba(125,255,77,0.18), rgba(125,255,77,0.04));
+  box-shadow:
+    inset 0 1px 0 rgba(210,255,180,0.25),
+    inset 0 -2px 0 rgba(0,0,0,0.5),
+    0 0 0 1px rgba(125,255,77,0.5);
+}
+.gearRow.consumible.broke .gearIcon { filter: grayscale(0.65) brightness(0.75); }
+
+@media (pointer: coarse) {
+  .gearRow.consumible .gearInfo b { font-size: 12px; }
+  .gearRow.consumible .gearInfo span:not(.itemTag) { font-size: 8.5px; }
+}
+
 /* ============================================================
    COLUMNA CENTRAL — progreso hacia la próxima mejora
    ============================================================ */
@@ -471,7 +523,6 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: 6px;
   padding: 8px 6px 8px;
   overflow: hidden;
@@ -494,6 +545,28 @@
     0 0 0 1px var(--rc),
     0 0 26px color-mix(in srgb, var(--rc) 35%, transparent);
 }
+
+/* Todo lo que varía en longitud (nombre, efecto, descripción, la
+   etiqueta de nivel al mejorar) vive ACÁ, no directo en .perkCard.
+   Antes el botón ELEGIR era un hijo más de la columna flex: si una
+   descripción larga o la etiqueta "Nv.1 → Nv.2" empujaban el total
+   más allá del alto de la tarjeta, el overflow:hidden del padre
+   directamente lo recortaba — el botón desaparecía y esa mejora
+   quedaba imposible de elegir. Ahora cardBody es la única parte que
+   putede desbordar, y si le pasa, scrollea puertas adentro; cardPick
+   vive AFUERA como hermano de ancho fijo, así que nunca se lo puede
+   tapar ni empujar fuera de la tarjeta. */
+.cardBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.cardBody::-webkit-scrollbar { display: none; }
 
 .cardRarity {
   align-self: stretch;
@@ -540,10 +613,7 @@
   border-bottom: 1px solid color-mix(in srgb, var(--rc) 30%, transparent);
 }
 #overlay .shopScreen .cardDesc {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  flex: 0 0 auto;
   font-size: 7.8px;
   letter-spacing: 0.2px;
   text-align: center;
@@ -558,6 +628,7 @@
 }
 
 .cardPick {
+  flex: 0 0 auto;
   align-self: stretch;
   padding: 7px 0;
   border: none;

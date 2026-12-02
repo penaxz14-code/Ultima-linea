@@ -27,7 +27,15 @@
     if (e.code === 'Digit1' && ownedWeaponsList().includes('pistol')) { weapon = 'pistol'; updateWeaponHUD(); }
     if (e.code === 'Digit2' && ownedWeaponsList().includes('shotgun')) { weapon = 'shotgun'; updateWeaponHUD(); }
     if (e.code === 'Digit3' && ownedWeaponsList().includes('smg')) { weapon = 'smg'; updateWeaponHUD(); }
+    if (e.code === 'Digit4' && ownedWeaponsList().includes('rifle')) { weapon = 'rifle'; updateWeaponHUD(); }
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') tryDash();
+    // arrojadizos (throwables.js): sin efecto hasta el capítulo 2, la
+    // propia función se encarga de comprobarlo — acá no hace falta filtrar.
+    // Corrieron del 4/5 al 5/6 cuando el rifle ocupó el 4 (las armas van
+    // seguidas desde el 1); G y M quedan como atajo para no depender de
+    // recordar el número nuevo.
+    if (e.code === 'Digit5' || e.code === 'KeyG') { if (typeof throwGrenade === 'function') throwGrenade(); }
+    if (e.code === 'Digit6' || e.code === 'KeyM') { if (typeof throwMolotov === 'function') throwMolotov(); }
   });
 
   window.addEventListener('keyup', (e) => {
@@ -84,6 +92,27 @@
   btnDash.addEventListener('pointerup', () => btnDash.classList.remove('pressed'));
 
   btnDash.addEventListener('pointerleave', () => btnDash.classList.remove('pressed'));
+
+  // ---- arrojadizos: acción única al toque, no se mantienen presionados
+  // como el dash o el disparo. Los cuatro botones (desktop + móvil) se
+  // ignoran en silencio si no están en el DOM, igual que bindHold(). ----
+  function bindTap(el, onTap){
+    if (!el) return;
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      onTap();
+      el.classList.add('pressed');
+    });
+    const release = () => el.classList.remove('pressed');
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointerleave', release);
+    el.addEventListener('pointercancel', release);
+  }
+
+  bindTap(document.getElementById('btnGrenade'), () => { if (typeof throwGrenade === 'function') throwGrenade(); });
+  bindTap(document.getElementById('btnMolotov'), () => { if (typeof throwMolotov === 'function') throwMolotov(); });
+  bindTap(document.getElementById('btnGrenadeMobile'), () => { if (typeof throwGrenade === 'function') throwGrenade(); });
+  bindTap(document.getElementById('btnMolotovMobile'), () => { if (typeof throwMolotov === 'function') throwMolotov(); });
 
   let joystickId = null;
 
@@ -162,6 +191,7 @@
     // offsetWidth/offsetHeight van en píxeles de maquetación, así que no
     // les afecta ni la escala ni la rotación del contenedor.
     function home(){
+      if (pointerId !== null) return;   // no tocar mientras se está usando
       const cx = zoneEl.offsetWidth/2, cy = zoneEl.offsetHeight/2;
       place(baseEl, cx, cy);
       place(knobEl, cx, cy);
@@ -171,10 +201,22 @@
 
     zoneEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      // si ya hay un dedo mandando en esta zona, el segundo se ignora:
-      // antes reescribía pointerId y el origen, y el stick daba un salto
-      // brusco a mitad de gesto
-      if (pointerId !== null) return;
+      // si ya había un dedo "activo" acá, lo más probable es que su
+      // pointerup/pointercancel se haya perdido (pasa seguido en móvil,
+      // sobre todo con toques rápidos o gestos del sistema) y no que
+      // sigan dos dedos genuinamente encima. Antes esto se ignoraba sin
+      // más, y si el evento perdido le tocaba al stick de puntería, el
+      // jugador se quedaba disparando para siempre sin poder mover ni
+      // apuntar de nuevo — el candado que evitaba el salto de un
+      // segundo dedo terminaba matando el control entero.
+      // Limpiar primero y aceptar el toque nuevo hace que cualquier
+      // atasco se autocorrija con el siguiente toque, en vez de
+      // arrastrarse hasta que la app pase a segundo plano.
+      if (pointerId !== null) {
+        baseEl.classList.remove('active');
+        knobEl.classList.remove('active');
+        opts.onEnd && opts.onEnd();
+      }
       pointerId = e.pointerId;
       // en iOS puede lanzar si el puntero ya se invalidó (llamada entrante,
       // cambio de app). Sin el try, la excepción cortaba el resto del
@@ -276,10 +318,16 @@
 
   document.addEventListener('gesturestart', (e) => e.preventDefault());
 
+  // Corta el zoom por doble toque de iOS, que ignora `touch-action` en
+  // varios casos. Cancelar el touchend del segundo toque cancela también
+  // el click sintetizado, así que los botones donde se pulsa rápido y
+  // repetido (comprar en la tienda) disparan en pointerdown — ver
+  // shop.js. Así la compra ya ocurrió antes de que haya nada que
+  // cancelar, y las dos cosas conviven sin estorbarse.
   let lastTouchEnd = 0;
   document.addEventListener('touchend', (e) => {
     const now = Date.now();
-    if (now - lastTouchEnd < 320) e.preventDefault();
+    if (now - lastTouchEnd < 340) e.preventDefault();
     lastTouchEnd = now;
   }, { passive:false });
 

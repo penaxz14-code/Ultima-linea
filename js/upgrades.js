@@ -54,11 +54,11 @@
 
   // ---- rarezas: weight = probabilidad de salir en cada carta ----
   const RARITIES = {
-    comun:      { label:'COMÚN',      weight:0.45 },
-    rara:       { label:'RARA',       weight:0.27 },
-    especial:   { label:'ESPECIAL',   weight:0.16 },
-    epica:      { label:'ÉPICA',      weight:0.09 },
-    legendaria: { label:'LEGENDARIA', weight:0.03 }
+    comun:      { label:'COMÚN',      weight:0.33 },
+    rara:       { label:'RARA',       weight:0.28 },
+    especial:   { label:'ESPECIAL',   weight:0.20 },
+    epica:      { label:'ÉPICA',      weight:0.13 },
+    legendaria: { label:'LEGENDARIA', weight:0.06 }
   };
 
   // techos para que una buena partida no deje al soldado invencible
@@ -66,7 +66,34 @@
   const LEGENDARY_MIN_WAVE = 15;
   const EPIC_MIN_WAVE = 10;
   const EVERY = 5;
+
+  /* ============================================================
+     HITOS DE MEJORA POR CAPÍTULO
+     ------------------------------------------------------------
+     La mejora sigue cayendo cada 5 oleadas siempre (dueThisWave usa
+     wave % EVERY), pero los NÚMEROS que se ven en la tienda tienen que
+     ser los del capítulo en el que estás. Con la lista fija [5..25], en
+     el capítulo 2 el jugador entraba a la tienda en la oleada 32 y veía
+     cinco hitos todos tachados y ningún "próxima mejora": parecía que
+     ya no quedaban mejoras por dar.
+
+     Con esto, el capítulo 2 (oleadas 26-50) muestra 30/35/40/45/50, el
+     3 mostraría 55/60/65/70/75, y así. MILESTONES se conserva como la
+     lista del capítulo 1 porque es lo que espera quien la lea de fuera;
+     todo lo que se dibuja usa milestones().
+     ============================================================ */
+  const CAP_LARGO = 25;                        // oleadas por capítulo
   const MILESTONES = [5, 10, 15, 20, 25];
+
+  function capituloActual(){
+    const w = (typeof wave === 'number' && wave > 0) ? wave : 1;
+    return Math.floor((w - 1) / CAP_LARGO) + 1;
+  }
+
+  function milestones(){
+    const base = (capituloActual() - 1) * CAP_LARGO;
+    return MILESTONES.map(m => base + m);
+  }
 
   /* ============================================================
      ESTADO MECÁNICO
@@ -86,6 +113,8 @@
     bulletSpeedMult: 1,
     pierceCount: 0,
     phoenixCharges: 0,
+    phoenixFullCharges: 0,   // onPlayerDamaged(): igual que phoenixCharges pero revive al 100%
+    dashCdFloor: 3,          // dashCooldownFloor(): piso mínimo del cooldown de dash (player.js)
     // ---- nuevos: daño de salida, monedas, empuje, ralentí, explosivo ----
     coinMult: 1,             // coins()
     damageBonusChance: 0,    // damage(): prob. de +1 punto de daño
@@ -95,7 +124,20 @@
     slowFieldRadius: 0,      // enemySpeedMult(): radio del campo (px)
     slowFieldMult: 1,        // enemySpeedMult(): multiplicador dentro del radio
     explosiveEnabled: false, // onShotFired(): activa el conteo de disparos
-    shotsSinceExplosive: 0   // onShotFired(): contador interno
+    explosiveEvery: 8,       // onShotFired(): cada cuántos disparos explota
+    shotsSinceExplosive: 0,  // onShotFired(): contador interno
+
+    // ---- consumibles de tienda (shop.js): temporales, se compran y se
+    // acaban solos. Independientes del pool de mejoras de arriba: no
+    // suben de nivel, no se ofrecen en cartas, viven sólo mientras corre
+    // el temporizador. ----
+    outDamageMult: 1,        // damageOut(): multiplicador de salida completo (Adrenalina)
+    buffReloadMult: 1,       // reloadSpeedMult(): penalización del bajón de Adrenalina
+    adrenalineTimer: 0,      // segundos restantes de la fase de daño
+    adrenalineCrashTimer: 0, // segundos restantes del bajón posterior
+    acidTimer: 0,            // damageOut(): segundos restantes de Ácido Corrosivo
+    regenTimeLeft: 0,        // update(): segundos restantes de Regeneración Urgente
+    regenRate: 1             // update(): vida por segundo mientras dura
   };
 
   const state = {
@@ -116,6 +158,8 @@
     mech.bulletSpeedMult = 1;
     mech.pierceCount = 0;
     mech.phoenixCharges = 0;
+    mech.phoenixFullCharges = 0;
+    mech.dashCdFloor = 3;
     mech.coinMult = 1;
     mech.damageBonusChance = 0;
     mech.headDamageBonus = 0;
@@ -124,7 +168,15 @@
     mech.slowFieldRadius = 0;
     mech.slowFieldMult = 1;
     mech.explosiveEnabled = false;
+    mech.explosiveEvery = 8;
     mech.shotsSinceExplosive = 0;
+    mech.outDamageMult = 1;
+    mech.buffReloadMult = 1;
+    mech.adrenalineTimer = 0;
+    mech.adrenalineCrashTimer = 0;
+    mech.acidTimer = 0;
+    mech.regenTimeLeft = 0;
+    renderBuffTray();
   }
 
   function reset(){
@@ -135,9 +187,116 @@
     state.selectedId = null;
   }
 
+  /* ---------- consumibles temporales: duración y efecto ---------- */
+  const ADRENALINE_DURATION = 8;
+  const ADRENALINE_MULT = 1.5;
+  const ADRENALINE_CRASH_DURATION = 4;
+  const ADRENALINE_CRASH_RELOAD_MULT = 0.7;
+  const ACID_DURATION = 6;
+  const ACID_ARMOR_MULT = 2.5;   // extra sólo contra meta.armor (casco/escudo)
+  const REGEN_DURATION = 8;
+
+  // Comprar de nuevo mientras ya está corriendo refresca el temporizador
+  // en vez de sumar el efecto encima: el multiplicador de daño no se
+  // duplica, sólo se estira cuánto dura — evita que encadenar compras
+  // rompa el balance de una tacada.
+  function startAdrenaline(){
+    mech.adrenalineTimer = ADRENALINE_DURATION;
+    mech.adrenalineCrashTimer = 0;   // si estaba en el bajón, la nueva dosis lo corta
+    mech.buffReloadMult = 1;
+    mech.outDamageMult = ADRENALINE_MULT;
+    renderBuffTray();
+  }
+
+  function startAcid(){
+    mech.acidTimer = ACID_DURATION;
+    renderBuffTray();
+  }
+
+  function startRegen(){
+    mech.regenTimeLeft = REGEN_DURATION;
+    renderBuffTray();
+  }
+
+  // shop.js lo usa para mostrar la cuenta regresiva en el botón en vez
+  // de dejar comprar otra dosis encima de una que ya está corriendo.
+  function buffSecondsLeft(id){
+    if (id === 'adrenaline') return Math.max(mech.adrenalineTimer, mech.adrenalineCrashTimer);
+    if (id === 'acid') return mech.acidTimer;
+    if (id === 'regen') return mech.regenTimeLeft;
+    return 0;
+  }
+
+  /* ---------- bandeja del HUD: chips de "esto está activo ahora" ----------
+     hud.js no sabe nada de mejoras; este módulo escribe directo el DOM
+     de #buffTray (index.html) porque es quien tiene los temporizadores.
+     Si el contenedor no existe (versión vieja de index.html) no rompe
+     nada: sólo no se ve la bandeja. ---------- */
+  const BUFF_CHIPS = {
+    adrenaline: { label:'ADRENALINA', cls:'buffAdrenaline' },
+    adrenalineCrash: { label:'BAJÓN', cls:'buffCrash' },
+    acid: { label:'ÁCIDO', cls:'buffAcid' },
+    regen: { label:'REGENERANDO', cls:'buffRegen' }
+  };
+  let buffTrayEl = null, buffTrayLooked = false;
+  function renderBuffTray(){
+    if (!buffTrayLooked){ buffTrayEl = document.getElementById('buffTray'); buffTrayLooked = true; }
+    if (!buffTrayEl) return;
+
+    const activos = [];
+    if (mech.adrenalineTimer > 0) activos.push(['adrenaline', mech.adrenalineTimer]);
+    else if (mech.adrenalineCrashTimer > 0) activos.push(['adrenalineCrash', mech.adrenalineCrashTimer]);
+    if (mech.acidTimer > 0) activos.push(['acid', mech.acidTimer]);
+    if (mech.regenTimeLeft > 0) activos.push(['regen', mech.regenTimeLeft]);
+
+    if (!activos.length){
+      buffTrayEl.classList.add('hidden');
+      buffTrayEl.innerHTML = '';
+      return;
+    }
+    buffTrayEl.classList.remove('hidden');
+    buffTrayEl.innerHTML = activos.map(([key, t]) => {
+      const c = BUFF_CHIPS[key];
+      return `<span class="buffChip ${c.cls}">${c.label} <b>${Math.ceil(t)}s</b></span>`;
+    }).join('');
+  }
+
   function update(dt){
-    // sin mejoras temporizadas por ahora; queda el punto de enganche
-    // listo para cuando se agregue una (ej. "Adrenalina, 3 oleadas").
+    let cambio = false;
+
+    if (mech.adrenalineTimer > 0){
+      mech.adrenalineTimer -= dt;
+      if (mech.adrenalineTimer <= 0){
+        mech.adrenalineTimer = 0;
+        mech.outDamageMult = 1;
+        // el bajón sólo llega si la dosis se apagó sola, nunca si
+        // startAdrenaline() la cortó para refrescarla
+        mech.adrenalineCrashTimer = ADRENALINE_CRASH_DURATION;
+        mech.buffReloadMult = ADRENALINE_CRASH_RELOAD_MULT;
+      }
+      cambio = true;
+    } else if (mech.adrenalineCrashTimer > 0){
+      mech.adrenalineCrashTimer -= dt;
+      if (mech.adrenalineCrashTimer <= 0){
+        mech.adrenalineCrashTimer = 0;
+        mech.buffReloadMult = 1;
+      }
+      cambio = true;
+    }
+
+    if (mech.acidTimer > 0){
+      mech.acidTimer = Math.max(0, mech.acidTimer - dt);
+      cambio = true;
+    }
+
+    if (mech.regenTimeLeft > 0){
+      const tick = Math.min(dt, mech.regenTimeLeft);
+      heal(mech.regenRate * tick);
+      mech.regenTimeLeft -= tick;
+      cambio = true;
+    }
+
+    if (cambio) renderBuffTray();
   }
 
   // ---- helpers de estado ----
@@ -159,10 +318,11 @@
      HOOKS QUE CONSUME EL RESTO DEL JUEGO
      ============================================================ */
   function dashCooldownBonus(){ return mech.dashCdBonus; }
+  function dashCooldownFloor(){ return mech.dashCdFloor; }
   function incomingDamageMult(){ return mech.damageMult; }
   function effectiveMaxHealth(){ return MAX_HEALTH + mech.maxHealthBonus; }
   function moveSpeedMult(){ return mech.moveSpeedMult; }
-  function reloadSpeedMult(){ return mech.reloadSpeedMult; }
+  function reloadSpeedMult(){ return mech.reloadSpeedMult * mech.buffReloadMult; }
   function extraAmmo(){ return mech.extraAmmo; }
   function spreadMult(){ return mech.spreadMult; }
   function bulletSpeedMult(){ return mech.bulletSpeedMult; }
@@ -171,10 +331,19 @@
   // se llama DESPUÉS de restar vida y ANTES de endGame(): si hay
   // carga de Fénix y la vida quedó en 0 o menos, revive acá mismo.
   function onPlayerDamaged(){
-    if (health <= 0 && mech.phoenixCharges > 0){
-      mech.phoenixCharges -= 1;
-      health = 50;
+    if (health <= 0 && (mech.phoenixCharges > 0 || mech.phoenixFullCharges > 0)){
       const max = effectiveMaxHealth();
+      // el cargo legendario (revive al tope) se gasta primero: es el
+      // mejor recurso, así que la primera vez que hace falta un milagro
+      // es el que responde. Si sólo queda el común, revive con 50 como
+      // siempre.
+      if (mech.phoenixFullCharges > 0){
+        mech.phoenixFullCharges -= 1;
+        health = max;
+      } else {
+        mech.phoenixCharges -= 1;
+        health = 50;
+      }
       healthInner.style.width = (health / max * 100) + '%';
       // ventana de invulnerabilidad al revivir: sin esto resucitabas con
       // 50 de vida justo encima del ataque que acababa de matarte (el
@@ -199,12 +368,11 @@
   // queda marcado como explosivo — enemies.js ya lee b.explosive y
   // llama a UPG.triggerExplosion() cuando corresponde; acá sólo se
   // pone la marca. Sin la mejora "Bala Explosiva" no hace nada.
-  const EXPLOSIVE_EVERY = 8;
   function onShotFired(bullets){
     if (!mech.explosiveEnabled || !bullets || !bullets.length) return;
     mech.shotsSinceExplosive += bullets.length;
-    if (mech.shotsSinceExplosive >= EXPLOSIVE_EVERY){
-      mech.shotsSinceExplosive -= EXPLOSIVE_EVERY;
+    if (mech.shotsSinceExplosive >= mech.explosiveEvery){
+      mech.shotsSinceExplosive -= mech.explosiveEvery;
       bullets[bullets.length - 1].explosive = true;
     }
   }
@@ -222,6 +390,12 @@
     // en pools de 1-2 HP se perdería siempre al redondear
     if (mech.damageBonusChance > 0 && Math.random() < mech.damageBonusChance) amt += 1;
     if (meta.head && mech.headDamageBonus > 0) amt += mech.headDamageBonus;
+    // Adrenalina (consumible de tienda): multiplicador de salida completo,
+    // independiente del resto — se apaga solo cuando expira el temporizador
+    if (mech.outDamageMult !== 1) amt *= mech.outDamageMult;
+    // Ácido Corrosivo (consumible de tienda): sólo pega el extra si el
+    // golpe fue contra casco o escudo (meta.armor, marcado en enemies.js)
+    if (meta.armor && mech.acidTimer > 0) amt *= ACID_ARMOR_MULT;
     if (mech.critChance > 0 && Math.random() < mech.critChance){
       amt *= CRIT_MULT;
       if (typeof meta.x === 'number' && typeof spawnParticles === 'function'){
@@ -364,27 +538,29 @@
       apply(){ mech.phoenixCharges += 1; } },
 
     // ---------------- LEGENDARIA ----------------
-    { id:'p_armory', rarity:'legendaria', max:1,
-      name:'ARMERÍA COMPLETA', desc:'El arsenal intacto de un puesto de control abandonado.',
-      effect:'Desbloquea escopeta y metralleta',
+    { id:'p_phoenix_full', rarity:'legendaria', max:1,
+      name:'FÉNIX ASCENDENTE', desc:'El inyector de emergencia definitivo: no te devuelve medio vivo.',
+      effect:'Evita una muerte y te revive con la vida al TOPE',
+      apply(){ mech.phoenixFullCharges += 1; } },
+
+    { id:'p_dashmaster', rarity:'legendaria', max:1,
+      name:'IMPULSOR SOBRECARGADO', desc:'El arnés de evasión al límite: casi no hay espera entre saltos.',
+      effect:'Otorga dash · cooldown mínimo baja a 1s',
+      apply(){ hasDash = true; mech.dashCdBonus += 3; mech.dashCdFloor = Math.min(mech.dashCdFloor, 1); } },
+
+    { id:'p_explosive_master', rarity:'legendaria', max:1,
+      name:'CARGA EXPLOSIVA MEJORADA', desc:'Menos cartuchos entre carga y carga, y pólvora de mayor empuje.',
+      effect:'Explota cada 4 disparos (antes 8) y +18% velocidad de bala',
       apply(){
-        hasShotgun = true; hasSMG = true;
-        if (typeof SHOP_ITEMS !== 'undefined'){
-          const sg = SHOP_ITEMS.find(i => i.id === 'shotgun'); if (sg) sg.level = sg.max;
-          const sm = SHOP_ITEMS.find(i => i.id === 'smg');     if (sm) sm.level = sm.max;
-        }
-        if (typeof updateWeaponHUD === 'function') updateWeaponHUD();
+        mech.explosiveEnabled = true;
+        mech.explosiveEvery = Math.min(mech.explosiveEvery, 4);
+        mech.bulletSpeedMult *= 1.18;
       } },
 
     { id:'p_steelskin', rarity:'legendaria', max:1,
       name:'PIEL DE ACERO', desc:'Blindaje corporal completo del escuadrón de asalto.',
       effect:'-45% daño recibido y +25 de vida',
       apply(){ mech.damageMult *= 0.55; heal(25); } },
-
-    { id:'p_infinitedrum', rarity:'legendaria', max:1,
-      name:'TAMBOR SIN FONDO', desc:'Cargador de tambor militar: casi no parás de disparar.',
-      effect:'+20 munición máxima y recarga casi instantánea',
-      apply(){ mech.extraAmmo += 20; recomputeMaxAmmo(); mech.reloadSpeedMult *= 1.8; } },
 
     // ---------------- NUEVAS: daño de salida, monedas, control ----------------
     { id:'p_coins', rarity:'comun', max:3,
@@ -423,7 +599,12 @@
     { id:'p_explosive', rarity:'epica', max:1,
       name:'BALA EXPLOSIVA', desc:'Carga de fragmentación oculta en la última bala del cargador.',
       effect:'Cada 8 disparos, el siguiente explota',
-      apply(){ mech.explosiveEnabled = true; } }
+      apply(){ mech.explosiveEnabled = true; } },
+
+    { id:'p_marksman', rarity:'epica', max:2,
+      name:'TIRADOR DE ÉLITE', desc:'Apuntás a las juntas del blindaje: perfora y hace tambalear.',
+      effect:'+10% probabilidad de crítico y empuje extra en cada disparo',
+      apply(){ mech.critChance = Math.min(0.5, mech.critChance + 0.10); mech.bulletPushDist += 25; } }
   ];
 
   /* ============================================================
@@ -445,15 +626,17 @@
     p_exo:'<svg viewBox="0 0 24 24"><rect x="9.4" y="1.6" width="5.2" height="5" rx="1.2"/><rect x="4" y="7.6" width="16" height="6.4" rx="1.6"/><rect x="1.4" y="8.6" width="2.2" height="9" rx="1"/><rect x="20.4" y="8.6" width="2.2" height="9" rx="1"/><rect x="6.6" y="15.4" width="4" height="7" rx="1.2"/><rect x="13.4" y="15.4" width="4" height="7" rx="1.2"/></svg>',
     p_overdrive:'<svg viewBox="0 0 24 24"><rect x="7" y="6" width="10" height="16" rx="1.8"/><rect x="9.2" y="9" width="5.6" height="1.8" fill="#0d120e"/><rect x="9.2" y="12.4" width="5.6" height="1.8" fill="#0d120e"/><rect x="9.2" y="15.8" width="5.6" height="1.8" fill="#0d120e"/><polygon points="12,0.4 8.4,5.2 11.4,5.2 10.6,8.4 15,3.6 12,3.6"/></svg>',
     p_phoenix:'<svg viewBox="0 0 24 24"><path d="M12 1.4c1.6 3.6.4 5.2-1.2 7.2-1.8 2.2-3 3.8-3 6.2a4.2 4.2 0 0 0 8.4 0c0-1.4-.6-2.6-1.4-3.6 2 .8 4.6 3 4.6 6.2 0 3.6-3.4 6.2-7.4 6.2S4.6 20.6 4.6 17c0-5 4-6.6 5.6-10.2.8-1.8 1.2-3.6 1.8-5.4z"/></svg>',
-    p_armory:'<svg viewBox="0 0 24 24"><rect x="1.6" y="6.4" width="14" height="3" rx="0.6" transform="rotate(-8 8.6 7.9)"/><rect x="14.4" y="4.4" width="7.4" height="2.2" rx="0.6" transform="rotate(-8 18.1 5.5)"/><rect x="5" y="9" width="2.8" height="6" rx="0.8" transform="rotate(-8 6.4 12)"/><rect x="2" y="16.4" width="20" height="3" rx="0.6"/><rect x="6.4" y="19" width="3" height="4" rx="0.8"/></svg>',
+    p_phoenix_full:'<svg viewBox="0 0 24 24"><path d="M12 1.4c1.6 3.6.4 5.2-1.2 7.2-1.8 2.2-3 3.8-3 6.2a4.2 4.2 0 0 0 8.4 0c0-1.4-.6-2.6-1.4-3.6 2 .8 4.6 3 4.6 6.2 0 3.6-3.4 6.2-7.4 6.2S4.6 20.6 4.6 17c0-5 4-6.6 5.6-10.2.8-1.8 1.2-3.6 1.8-5.4z"/><circle cx="12" cy="14.4" r="2.6" fill="#0d120e"/></svg>',
+    p_dashmaster:'<svg viewBox="0 0 24 24"><polygon points="13.6,1 4,13.6 10.6,13.6 9.2,23 19.4,9.6 12.6,9.6"/><polygon points="21.4,1 16.4,7.6 19.2,7.6 18.2,13.4 23.6,6.2 20.4,6.2" opacity="0.6"/></svg>',
     p_steelskin:'<svg viewBox="0 0 24 24"><path d="M12 1 21.6 4.6v7.2c0 5.6-4.2 9.2-9.6 11.2-5.4-2-9.6-5.6-9.6-11.2V4.6z"/><path d="M12 4.6v15.6c3.6-1.6 6.4-4.2 6.4-8.4V6.4z" fill="#0d120e" opacity="0.55"/><rect x="4.8" y="9.6" width="14.4" height="1.8" fill="#0d120e"/></svg>',
-    p_infinitedrum:'<svg viewBox="0 0 24 24"><circle cx="12" cy="13.4" r="8.4"/><circle cx="12" cy="13.4" r="3.4" fill="#0d120e"/><rect x="10.2" y="1" width="3.6" height="5.6" rx="1"/><rect x="3.4" y="12.2" width="2.4" height="2.4" fill="#0d120e"/><rect x="18.2" y="12.2" width="2.4" height="2.4" fill="#0d120e"/></svg>',
+    p_explosive_master:'<svg viewBox="0 0 24 24"><circle cx="12" cy="13.4" r="6.2"/><polygon points="12,0.4 13.7,6.4 10.3,6.4"/><polygon points="21.6,5.8 17.5,10.4 16.2,7.3"/><polygon points="2.4,5.8 6.5,10.4 7.8,7.3"/><polygon points="22.6,17.4 16.8,15.6 18.6,12.9"/><polygon points="1.4,17.4 7.2,15.6 5.4,12.9"/><path d="M12 10 L14.6 13.4 L12 16.8 L9.4 13.4 Z" fill="#0d120e"/></svg>',
     p_coins:'<svg viewBox="0 0 24 24"><circle cx="8.6" cy="8.8" r="7.2"/><circle cx="8.6" cy="8.8" r="3.2" fill="#0d120e"/><circle cx="16.2" cy="16.2" r="6" opacity="0.88"/><circle cx="16.2" cy="16.2" r="2.6" fill="#0d120e"/></svg>',
     p_punch:'<svg viewBox="0 0 24 24"><rect x="2.6" y="8.6" width="13" height="10.4" rx="3.4"/><rect x="1" y="11.2" width="4" height="5.6" rx="1.8"/><rect x="16.4" y="9.4" width="3.4" height="2" opacity="0.75" transform="rotate(-18 18.1 10.4)"/><rect x="19.6" y="8" width="3.4" height="2" opacity="0.55" transform="rotate(-18 21.3 9)"/><rect x="17.4" y="13.4" width="3.4" height="2" opacity="0.6" transform="rotate(-8 19.1 14.4)"/></svg>',
     p_knockback:'<svg viewBox="0 0 24 24"><circle cx="6.4" cy="12" r="3.6"/><path d="M12.4 5 Q17.4 12 12.4 19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M17 3.4 Q23.4 12 17 20.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/></svg>',
     p_slowfield:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.2" fill="none" stroke="currentColor" stroke-width="1.7" opacity="0.35"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="currentColor" stroke-width="1.9" opacity="0.65"/><circle cx="12" cy="12" r="2.8"/></svg>',
     p_headshot:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="11.1" y="0.4" width="1.8" height="5.4"/><rect x="11.1" y="18.2" width="1.8" height="5.4"/><rect x="0.4" y="11.1" width="5.4" height="1.8"/><rect x="18.2" y="11.1" width="5.4" height="1.8"/><circle cx="12" cy="12" r="1.9" fill="#0d120e"/></svg>',
     p_crit:'<svg viewBox="0 0 24 24"><polygon points="12,0.4 14.5,8.3 22.4,8.6 16,13.2 18.2,21 12,16.3 5.8,21 8,13.2 1.6,8.6 9.5,8.3"/></svg>',
+    p_marksman:'<svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7.4" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="9.1" y="0.4" width="1.8" height="4.4"/><rect x="9.1" y="14.8" width="1.8" height="4.4"/><rect x="0.4" y="9.1" width="4.4" height="1.8"/><rect x="14.8" y="9.1" width="4.4" height="1.8"/><circle cx="10" cy="10" r="1.8" fill="#0d120e"/><path d="M15 15 Q20 17 22.6 22.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity="0.7"/></svg>',
     p_explosive:'<svg viewBox="0 0 24 24"><circle cx="12" cy="13.4" r="6.2"/><polygon points="12,0.4 13.7,6.4 10.3,6.4"/><polygon points="21.6,5.8 17.5,10.4 16.2,7.3"/><polygon points="2.4,5.8 6.5,10.4 7.8,7.3"/><polygon points="22.6,17.4 16.8,15.6 18.6,12.9"/><polygon points="1.4,17.4 7.2,15.6 5.4,12.9"/></svg>'
   };
 
@@ -609,19 +792,23 @@
   }
 
   function milestoneTrack(){
-    const nodes = MILESTONES.map(m => {
+    // la calavera va sólo en la oleada donde hay jefe de verdad; el
+    // capítulo 2 todavía no tiene el suyo, así que su último hito es un
+    // hito normal en vez de prometer una pelea que no existe
+    const jefe = (typeof BOSS_WAVE !== 'undefined') ? BOSS_WAVE : 25;
+    const nodes = milestones().map(m => {
       let cls = 'msNode';
       let inner = '<span class="msDot"></span>';
       if (wave > m) { cls += ' done'; inner = '<span class="msTick">✓</span>'; }
       else if (wave === m) { cls += ' now'; }
-      if (m === 25) { cls += ' boss'; if (wave <= m) inner = SKULL; }
+      if (m === jefe) { cls += ' boss'; if (wave <= m) inner = SKULL; }
       return `<div class="msStep"><div class="${cls}">${inner}</div><span class="msNum">${m}</span></div>`;
     }).join('<div class="msLink"></div>');
     return `<div class="msTrack">${nodes}</div>`;
   }
 
   function progressPanel(){
-    const next = MILESTONES.find(m => m > wave);
+    const next = milestones().find(m => m > wave);
     let hint;
     if (dueThisWave() && state.offer) {
       hint = `<span class="ready">Mejora disponible: elegí una carta abajo.</span>`;
@@ -629,7 +816,7 @@
       const left = next - wave;
       hint = `Completá <b>${left}</b> ${left === 1 ? 'oleada' : 'oleadas'} más para elegir una mejora.`;
     } else {
-      hint = `Última mejora entregada. Sólo queda el frente.`;
+      hint = `Última mejora del capítulo entregada. Sólo queda el frente.`;
     }
     return `
       <section class="ulPanel centerTop">
@@ -647,12 +834,14 @@
       const stack = lvl > 0 ? `<span class="cardStack">Nv.${lvl} → Nv.${lvl+1}</span>` : '';
       return `
         <article class="perkCard r-${u.rarity}">
-          <div class="cardRarity">${RARITIES[u.rarity].label}</div>
-          <div class="cardIcon">${icon(u.id)}</div>
-          <h4 class="cardName">${u.name}</h4>
-          <p class="cardEffect">${u.effect}</p>
-          <p class="cardDesc">${u.desc}</p>
-          ${stack}
+          <div class="cardBody">
+            <div class="cardRarity">${RARITIES[u.rarity].label}</div>
+            <div class="cardIcon">${icon(u.id)}</div>
+            <h4 class="cardName">${u.name}</h4>
+            <p class="cardEffect">${u.effect}</p>
+            <p class="cardDesc">${u.desc}</p>
+            ${stack}
+          </div>
           <button type="button" class="cardPick" onclick="window.__perkPick('${u.id}')">ELEGIR</button>
         </article>`;
     }).join('');
@@ -678,11 +867,13 @@
     const guns = ['PISTOLA'];
     if (typeof hasShotgun !== 'undefined' && hasShotgun) guns.push('ESCOPETA');
     if (typeof hasSMG !== 'undefined' && hasSMG) guns.push('METRALLETA');
+    if (typeof hasRifle !== 'undefined' && hasRifle) guns.push('RIFLE');
     const gunTags = guns.map(g => `<span class="tag">${g}</span>`).join('');
 
     const extras = [];
     if (typeof hasDash !== 'undefined' && hasDash) extras.push('<span class="tag on">DASH</span>');
     if (mech.phoenixCharges > 0) extras.push(`<span class="tag on">FÉNIX x${mech.phoenixCharges}</span>`);
+    if (mech.phoenixFullCharges > 0) extras.push(`<span class="tag on">FÉNIX ASCENDENTE x${mech.phoenixFullCharges}</span>`);
     if (!extras.length) extras.push('<span class="tag off">SIN EQUIPO DE ESCAPE</span>');
 
     return `
@@ -713,17 +904,21 @@
      ============================================================ */
   function activePanel(){
     const picks = totalPicks();
-    const granted = Math.max(MILESTONES.length, picks);
+    const hitos = milestones();
+    const granted = Math.max(hitos.length, picks);
     const counter = `<div class="perkCount"><b>${picks}</b> / ${granted} MEJORAS</div>`;
 
     if (!state.owned.length){
+      // el número tiene que ser el del capítulo en curso: en el 2, la
+      // primera mejora llega en la 30, no en la 5
+      const primera = hitos.find(m => m >= wave) || hitos[0];
       return `
         <section class="ulPanel sideActive">
           ${head('MEJORAS ACTIVAS')}
           ${counter}
           <div class="crestBox">
             ${CREST}
-            <p>Cada mejora potencia a tu soldado.<br>La primera llega en la oleada 5.</p>
+            <p>Cada mejora potencia a tu soldado.<br>La primera llega en la oleada ${primera}.</p>
           </div>
         </section>`;
     }
@@ -784,15 +979,17 @@
      ============================================================ */
   window.UPG = {
     reset, update,
-    dashCooldownBonus, incomingDamageMult, effectiveMaxHealth,
+    dashCooldownBonus, dashCooldownFloor, incomingDamageMult, effectiveMaxHealth,
     onPlayerDamaged, onDashStart, moveSpeedMult,
     reloadSpeedMult, extraAmmo, spreadMult, bulletSpeedMult,
     pierceCount, onShotFired,
     damage: damageOut, coins: coinsBonus,
     enemySpeedMult: enemySpeedMultFn, enemyPushDistance: enemyPushDistanceFn,
     onKill, triggerExplosion,
+    startAdrenaline, startAcid, startRegen, buffSecondsLeft,
     renderCenter, renderSide,
     state, POOL, RARITIES, MILESTONES, ICONS,
+    milestones, capituloActual,
     dueThisWave, totalPicks, legendaryCount, levelOf, byId,
     ensureOffer, pick, select, grantRandomUpgrade,
     SKULL, CREST, WING_L, WING_R

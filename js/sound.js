@@ -99,6 +99,50 @@
   const zona = document.getElementById('gameArea');
   if (!zona) return;
 
+  /* ---- modo rendimiento ----
+     Interruptor simple para dispositivos que se calientan o se ponen
+     lentos en oleadas altas (la pelea del jefe es lo más exigente del
+     juego: fuego y ácido procedurales con mucho detalle). Activarlo
+     reduce el tope de partículas y simplifica ese detalle — engorda un
+     poco menos el pixel art del fuego, pero sigue leyéndose bien.
+     Se guarda aparte del volumen porque es una decisión de rendimiento,
+     no de sonido, aunque viva en el mismo panel. */
+  const CLAVE_PERF = 'ultimaLinea.perfNivel';
+  const NIVELES = ['bajo', 'medio', 'alto'];
+  // los 3 valores concretos que cambia cada nivel, resueltos ACÁ una
+  // sola vez para que particles.js, bosses.js y game.js sólo tengan que
+  // leer un número — no necesitan saber que existen niveles.
+  const PARTICULAS = { alto: 220, medio: 90, bajo: 45 };
+  const FIRE_Q      = { alto: 5,   medio: 8,  bajo: 12 };
+  const DPR_CAP     = { alto: 2,   medio: 2,  bajo: 1  };
+
+  let perfNivel = 'alto';
+  try {
+    const guardado = localStorage.getItem(CLAVE_PERF);
+    if (guardado === '1') perfNivel = 'medio';        // el interruptor viejo ON equivalía a "medio"
+    else if (NIVELES.indexOf(guardado) !== -1) perfNivel = guardado;
+  } catch(e){}
+
+  function aplicarPerfMode(){
+    // particles.js y bosses.js lo consultan como números sueltos (con
+    // guarda: si este archivo no cargó, cada uno cae a su valor normal)
+    window.PERF_MAX_PARTICLES = PARTICULAS[perfNivel];
+    window.PERF_FIRE_Q = FIRE_Q[perfNivel];
+    window.PERF_DPR_CAP = DPR_CAP[perfNivel];
+    // además del número, el NOMBRE del nivel — algunas cosas en "bajo"
+    // no se reducen, se apagan del todo (sangre de zombie, halo de
+    // monedas), y para eso hace falta el nombre, no un número escalado
+    window.PERF_NIVEL = perfNivel;
+    // clase en <html> para lo que se resuelve mejor en CSS puro que
+    // preguntándole a JS en cada regla — el desenfoque de los paneles,
+    // que es una de las operaciones más caras que existen en CSS
+    document.documentElement.classList.toggle('perfBajo', perfNivel === 'bajo');
+    // el DPR sólo se aplica de verdad al rehacer el canvas: si cambió,
+    // se nota al toque sin tener que reiniciar la partida
+    if (typeof resize === 'function') resize();
+  }
+  aplicarPerfMode();
+
   const panel = document.createElement('div');
   panel.id = 'sndPanel';
   panel.className = 'hidden';
@@ -126,12 +170,36 @@
         '<button type="button" class="sndMute"></button>' +
         '<button type="button" class="sndClose">CERRAR</button>' +
       '</div>' +
+      '<div class="sndPerfRow">' +
+        '<span class="sndLabel">RENDIMIENTO<i>menos partículas y detalle de fuego — para tablets o cuando el móvil se calienta</i></span>' +
+        '<div class="sndPerfBtns">' +
+          NIVELES.slice().reverse().map(n =>
+            '<button type="button" class="sndPerfBtn" data-nivel="' + n + '">' + n.toUpperCase() + '</button>'
+          ).join('') +
+        '</div>' +
+      '</div>' +
     '</div>';
   zona.appendChild(panel);
 
   const sliders = {};
   panel.querySelectorAll('.sndSlider').forEach(s => { sliders[s.dataset.canal] = s; });
   const btnMute  = panel.querySelector('.sndMute');
+  const btnsPerf = panel.querySelectorAll('.sndPerfBtn');
+
+  function pintarPerf(){
+    btnsPerf.forEach(b => b.classList.toggle('on', b.dataset.nivel === perfNivel));
+  }
+  btnsPerf.forEach(b => {
+    b.addEventListener('click', () => {
+      if (b.dataset.nivel === perfNivel) return;
+      perfNivel = b.dataset.nivel;
+      try { localStorage.setItem(CLAVE_PERF, perfNivel); } catch(e){}
+      aplicarPerfMode();
+      pintarPerf();
+      if (typeof playClickSound === 'function'){ try { playClickSound(); } catch(e){} }
+    });
+  });
+  pintarPerf();
   const btnClose = panel.querySelector('.sndClose');
 
   function pintar(){

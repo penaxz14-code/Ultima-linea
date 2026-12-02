@@ -1,5 +1,4 @@
-
-  :root {
+:root {
     --bg-deep: #0b0f0d;
     --bg-mid: #131c16;
     --toxic: #7dff4d;
@@ -107,6 +106,14 @@
   @keyframes ammoPulse {
     0%,100% { opacity:1; }
     50% { opacity:0.4; }
+  }
+
+  /* ---- La Arpía bloqueó el arma equipada: mismo pulso rojo que
+     #ammoVal.empty, aplicado al nombre del arma ---- */
+  #weaponVal.weapon-locked {
+    color: var(--blood);
+    text-shadow: 0 0 10px rgba(255,45,78,0.9);
+    animation: ammoPulse 0.6s infinite;
   }
 
   #healthOuter {
@@ -311,6 +318,51 @@
     cursor:not-allowed;
   }
 
+  /* ---- arrojadizos (granada/molotov): mismo botón redondo que el dash,
+     sólo cambia el acento de color por tipo. Ocultos hasta el capítulo 2
+     — throwables.js les saca "hidden" con enHospital(). ---- */
+  .thrBtn {
+    width:60px; height:60px;
+    border-radius:50%;
+    border:none;
+    font-family:inherit;
+    font-weight:bold;
+    cursor:pointer;
+    font-size:10px;
+    letter-spacing:0.5px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:2px;
+    transition: transform 0.08s ease, opacity 0.15s ease;
+  }
+  .thrBtn .thrCount {
+    font-size:13px;
+    font-weight:bold;
+  }
+  .thrBtn:active:not(:disabled), .thrBtn.pressed:not(:disabled) { transform: scale(0.9); }
+  .thrBtn:disabled {
+    opacity:0.35;
+    color: #7c9a80;
+    border-color: rgba(255,255,255,0.15);
+    background: rgba(255,255,255,0.03);
+    cursor:not-allowed;
+  }
+  .thrBtnGrenade {
+    background: radial-gradient(circle at 35% 30%, rgba(125,160,90,0.35), rgba(125,160,90,0.08));
+    border: 1.5px solid rgba(140,175,100,0.7);
+    color: #b9d68a;
+  }
+  .thrBtnMolotov {
+    background: radial-gradient(circle at 35% 30%, rgba(255,138,42,0.35), rgba(255,138,42,0.08));
+    border: 1.5px solid rgba(255,138,42,0.7);
+    color: #ffb06a;
+  }
+  #grenadeHudRow.hidden, #molotovHudRow.hidden,
+  #btnGrenade.hidden, #btnMolotov.hidden,
+  #btnGrenadeMobile.hidden, #btnMolotovMobile.hidden { display:none; }
+
   .shopGrid {
     display:flex;
     flex-direction:column;
@@ -427,6 +479,152 @@
     margin-bottom:22px;
     text-shadow: 0 0 10px rgba(255,176,32,0.6);
   }
+
+  /* ================================================================
+     PANTALLA DE CAPÍTULO COMPLETADO — se dispara al derrotar al jefe.
+     Reusa la paleta rust/stencil/amber de menu.css, con más peso
+     dramático: chapa remachada, franja de peligro, y las recompensas
+     como fichas de inventario en vez de texto plano.
+     ================================================================ */
+  .chapterDone {
+    width: min(94vw, 460px);
+    background:
+      radial-gradient(ellipse 340px 200px at 50% -10%, rgba(255,176,32,0.10), transparent 65%),
+      linear-gradient(180deg, #1c1f19 0%, #14160f 60%, #0e0f0b 100%);
+    border: 2px solid #3a3628;
+    border-radius: 4px;
+    box-shadow:
+      0 0 0 1px rgba(0,0,0,0.6),
+      0 20px 60px rgba(0,0,0,0.7),
+      inset 0 1px 0 rgba(255,255,255,0.06);
+    padding: 14px 20px 18px;
+    position: relative;
+    overflow: hidden;
+  }
+  .chapterDone::before {
+    content: '';
+    position: absolute; top:0; left:0; right:0; height: 7px;
+    background: repeating-linear-gradient(45deg, var(--amber) 0 10px, #241f14 10px 20px);
+    box-shadow: 0 1px 0 rgba(0,0,0,0.5);
+  }
+  .chapterDone::after {
+    content: '';
+    position: absolute; inset: 10px;
+    border: 1px solid rgba(207,196,166,0.12);
+    pointer-events: none;
+  }
+
+  .cdEyebrow {
+    font-size: 10.5px;
+    letter-spacing: 3px;
+    color: var(--stencil-lo, #8d846c);
+    margin: 4px 0 3px;
+  }
+  .cdTitle {
+    font-size: 20px;
+    letter-spacing: 2.5px;
+    color: var(--bone);
+    text-shadow: 0 0 18px rgba(255,176,32,0.35);
+    margin: 0 0 4px;
+    line-height: 1.15;
+  }
+  .cdSubtitle {
+    font-size: 11px;
+    color: var(--toxic);
+    text-shadow: 0 0 10px rgba(125,255,77,0.5);
+    letter-spacing: 0.5px;
+    margin-bottom: 10px;
+  }
+
+  .cdStats {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.5px;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed rgba(207,196,166,0.18);
+  }
+  .cdStats b { color: var(--amber); font-size: 12px; display:block; margin-bottom:1px; }
+
+  .cdRewardsLabel {
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--stencil-lo, #8d846c);
+    margin-bottom: 8px;
+  }
+  .cdRewards {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .cdReward {
+    width: 84px;
+    background: linear-gradient(180deg, #22251c, #191b14);
+    border: 1px solid #3a3628;
+    border-radius: 3px;
+    padding: 8px 6px 7px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 3px 8px rgba(0,0,0,0.4);
+  }
+  .cdReward svg {
+    width: 20px; height: 20px;
+    margin-bottom: 4px;
+    filter: drop-shadow(0 0 6px currentColor);
+  }
+  .cdReward.coins  { color: var(--amber); }
+  .cdReward.scrap  { color: #9fb0a8; }
+  .cdReward.gear   { color: var(--toxic); }
+  .cdReward.grenade{ color: var(--blood); opacity:0.75; }
+  .cdReward .cdVal {
+    font-size: 13px;
+    font-weight: bold;
+    color: var(--bone);
+    margin-bottom: 2px;
+  }
+  .cdReward .cdLabel {
+    font-size: 8.5px;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+    line-height: 1.3;
+  }
+  .cdReward.locked { opacity: 0.55; }
+  .cdReward.locked .cdVal { color: var(--stencil-lo, #8d846c); font-size: 9px; letter-spacing: 1px; }
+
+  .cdChapterNext {
+    margin: 2px 0 12px;
+    padding: 8px 12px;
+    background: rgba(255,45,78,0.06);
+    border: 1px solid rgba(255,45,78,0.25);
+    border-radius: 3px;
+  }
+  .cdChapterNext .cdNextLabel {
+    font-size: 9px; letter-spacing: 2.5px; color: var(--stencil-lo, #8d846c); margin-bottom: 4px;
+  }
+  .cdChapterNext .cdNextTitle {
+    font-size: 14px; letter-spacing: 1.5px; color: var(--blood);
+    text-shadow: 0 0 12px rgba(255,45,78,0.55);
+  }
+
+  .cdContinueBtn {
+    width: 100%;
+    padding: 10px;
+    background: linear-gradient(180deg, #3a3020, #241d13);
+    border: 1px solid var(--amber);
+    border-radius: 3px;
+    color: var(--amber);
+    font-family: inherit;
+    font-size: 14px;
+    letter-spacing: 3px;
+    cursor: pointer;
+    box-shadow: 0 0 16px rgba(255,176,32,0.18), inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  .cdContinueBtn:hover { background: linear-gradient(180deg, #453824, #2c2416); }
+  .cdContinueBtn:active { transform: translateY(1px); }
+
 
   #startBtn {
     padding:14px 34px;
@@ -550,6 +748,13 @@
       bottom: calc(62% - 6px);
       display:flex;
       flex-direction:row;
+      /* con 4 botones (dash, cambiar arma, granada, molotov) una sola
+         fila no entra en pantallas angostas: con wrap-reverse y el ancho
+         acotado a 2 columnas, granada/molotov (los últimos en el DOM,
+         ocultos hasta el capítulo 2) pasan a una fila propia ARRIBA de
+         dash/cambiar arma en vez de salirse de la pantalla */
+      flex-wrap: wrap-reverse;
+      max-width: 190px;
       justify-content:flex-end;
       align-items:center;
       gap:16px;
@@ -571,6 +776,7 @@
     .stickBase { width:100px; height:100px; margin-left:-50px; margin-top:-50px; }
     .stickKnob { width:48px; height:48px; margin-left:-24px; margin-top:-24px; }
     #actionCluster button { width:74px; height:74px; }
+    #actionCluster { max-width:164px; }
   }
 
   /* ---- barra de vida del jefe: 3 segmentos, uno por fase ---- */
@@ -622,6 +828,35 @@
     #bossSegs { max-width:420px; }
     .bossSeg { height:10px; }
     #bossBarName { font-size:9px; letter-spacing:3px; }
+  }
+
+  /* ---- bandeja de consumibles activos (Adrenalina, Ácido, Regeneración) ---- */
+  #buffTray {
+    margin: 1px 0 5px;
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:5px;
+  }
+  #buffTray.hidden { display:none; }
+  .buffChip {
+    display:flex;
+    align-items:center;
+    gap:5px;
+    padding:3px 9px;
+    font-size:9px;
+    font-weight:bold;
+    letter-spacing:1.6px;
+    border-radius:3px;
+    border:1.5px solid rgba(255,176,32,0.5);
+    background: rgba(20,14,6,0.75);
+    color:#ffd9a0;
+  }
+  .buffChip b { font-size:10px; }
+
+  @media (pointer: coarse) {
+    .buffChip { font-size:8px; padding:3px 7px; }
+    .buffChip b { font-size:9px; }
   }
 
 /* ============================================================
@@ -707,117 +942,63 @@ html.forceLandscape #gameArea {
 html, body { touch-action: pan-x pan-y; }
 
 #canvas { touch-action: none; }
-#overlay, #sndPanel .sndCard, #bestPanel .bestFicha { touch-action: pan-y; }
+/* pan-x Y pan-y, no sólo pan-y: cuando el juego está rotado 90°
+   (html.forceLandscape), el gesto físico de deslizar el dedo hacia
+   abajo en la pantalla ya NO corresponde al eje Y local del elemento
+   — corresponde al eje X, porque todo el contenido está girado. Con
+   sólo pan-y, Safari lo dejaba pasar de todos modos, pero Chrome en
+   Android (tablets, otros celulares) lo tomaba al pie de la letra y
+   bloqueaba el gesto: el scroll no respondía. Permitir los dos ejes
+   no cambia qué se mueve (overflow-y sigue siendo el único que
+   define eso) — sólo amplía qué gestos físicos el navegador acepta
+   como scroll válido en vez de bloquearlos. */
+#overlay, #sndPanel .sndCard, #bestPanel .bestFicha { touch-action: pan-x pan-y; }
 
 /* ============================================================
-   SUELO BAJO LA CARRETERA  (bandeja de controles táctiles)
+   ZONA DE POSADO DE LOS PULGARES
    ------------------------------------------------------------
-   NO es un panel de interfaz: es el propio terreno visto en corte,
-   como si la cámara bajara un poco y se viera la tierra compactada
-   y el hormigón sobre el que se apoya el asfalto. El sistema visual
-   del juego no cambia de la carretera hacia abajo — sigue siendo el
-   mismo mundo, sólo que ahí no camina nadie y por eso es el sitio
-   natural para apoyar los pulgares.
+   Aquí ya NO se pinta nada. La calle en la que se apoyan los
+   joysticks la dibuja el propio render (ver ROAD_EXTRA_TOUCH en
+   game.js): en táctil se sube la línea de suelo y el asfalto que
+   queda por delante es mundo real, con sus grietas y su línea
+   central, desplazándose con la cámara.
 
-   Los colores salen del propio render (renderer.js): asfalto
-   #2c2c2e y escombro rgba(28,24,20). De ahí hacia abajo se oscurece
-   como se oscurece la tierra con la profundidad.
+   Ése era el fallo de los dos intentos anteriores: por bien
+   pintada que estuviera la banda de CSS, la calle del canvas se
+   movía con la cámara y ella no, y ese desajuste delataba la
+   unión en cuanto el jugador caminaba. Un borde estático sobre un
+   fondo que se mueve siempre se va a leer como un bloque pegado.
 
-   Como el canvas es flex:1, al meter una hermana de altura fija el
-   canvas se encoge solo y resize() recalcula groundY: el mundo, el
-   mapa y la lógica no se tocan.
-
-   En escritorio no existe: display:none y todo queda como estaba.
+   Lo único que queda de este elemento son los rótulos. Va absoluto
+   y sin fondo, así que no ocupa sitio en la maqueta: el canvas
+   vuelve a tener toda la altura.
    ============================================================ */
 #controlDeck { display: none; }
 
 @media (pointer: coarse) {
   #controlDeck {
-    position: relative;
+    position: absolute;
     display: block;
-    flex: 0 0 150px;
-    height: 150px;
+    left: 0; right: 0; bottom: 0;
+    height: 124px;
+    background: none;
+    pointer-events: none;
     z-index: 6;
-    background:
-      /* piedras y gravilla suelta dispersas en la tierra */
-      radial-gradient(ellipse 7px 4px at 12% 34%, rgba(92,86,76,0.5), transparent 70%),
-      radial-gradient(ellipse 5px 3px at 31% 62%, rgba(78,72,63,0.45), transparent 70%),
-      radial-gradient(ellipse 9px 4px at 58% 26%, rgba(86,80,70,0.42), transparent 70%),
-      radial-gradient(ellipse 6px 4px at 76% 71%, rgba(74,69,60,0.4), transparent 70%),
-      radial-gradient(ellipse 8px 4px at 91% 44%, rgba(88,82,72,0.38), transparent 70%),
-      radial-gradient(ellipse 5px 3px at 44% 84%, rgba(70,65,57,0.4), transparent 70%),
-      radial-gradient(ellipse 6px 3px at 22% 88%, rgba(66,61,54,0.35), transparent 70%),
-      radial-gradient(ellipse 7px 4px at 67% 54%, rgba(80,74,65,0.3), transparent 70%),
-      /* vetas horizontales: capas de compactación del terreno */
-      repeating-linear-gradient(179deg,
-        rgba(0,0,0,0.16) 0 3px,
-        transparent 3px 11px),
-      /* humedad y sombra que gana según baja */
-      linear-gradient(180deg,
-        #3a352c 0,
-        #2e2a22 26%,
-        #241f19 62%,
-        #16130f 100%);
   }
+  #controlDeck::before, #controlDeck::after { content: none; }
+  #controlDeck .deckSplit { display: none; }
 
-  /* canto del pavimento: la banda de hormigón sobre la que se apoya
-     el asfalto, más clara y con el borde inferior desmigajado */
-  #controlDeck::before {
-    content: '';
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    height: 13px;
-    background:
-      /* mordiscos irregulares en el canto inferior */
-      radial-gradient(ellipse 9px 4px at 9% 100%, #241f19 60%, transparent 62%),
-      radial-gradient(ellipse 13px 5px at 27% 100%, #241f19 60%, transparent 62%),
-      radial-gradient(ellipse 7px 4px at 41% 100%, #241f19 60%, transparent 62%),
-      radial-gradient(ellipse 15px 5px at 63% 100%, #241f19 60%, transparent 62%),
-      radial-gradient(ellipse 8px 4px at 81% 100%, #241f19 60%, transparent 62%),
-      radial-gradient(ellipse 11px 4px at 94% 100%, #241f19 60%, transparent 62%),
-      linear-gradient(180deg, #45443f 0, #3a3833 55%, #2b2924 100%);
-    box-shadow: inset 0 2px 0 rgba(0,0,0,0.5);
-  }
-
-  /* raíces y hierba seca colgando del corte, como en el resto del
-     escenario — remata la unión sin parecer una línea de interfaz */
-  #controlDeck::after {
-    content: '';
-    position: absolute;
-    top: 11px; left: 0; right: 0;
-    height: 9px;
-    opacity: 0.5;
-    background:
-      repeating-linear-gradient(96deg, transparent 0 13px, rgba(74,84,48,0.5) 13px 14px, transparent 14px 23px),
-      repeating-linear-gradient(84deg, transparent 0 19px, rgba(58,66,38,0.42) 19px 20px, transparent 20px 31px);
-    mask-image: linear-gradient(180deg, #000, transparent);
-    -webkit-mask-image: linear-gradient(180deg, #000, transparent);
-  }
-
-  /* rótulos: pintura de obra descascarada sobre el hormigón, no texto
-     de interfaz — por eso van tan apagados y ligeramente torcidos */
+  /* rótulos: pintura de calle gastada, no texto de interfaz */
   #controlDeck .deckLabel {
     position: absolute;
-    bottom: 9px;
+    bottom: 10px;
     font-size: 8px;
     letter-spacing: 3px;
-    color: rgba(150,140,116,0.26);
-    text-shadow: 0 1px 0 rgba(0,0,0,0.6);
+    color: rgba(180,172,150,0.16);
     pointer-events: none;
   }
-  #controlDeck .deckLabelL { left: 7%; transform: rotate(-0.5deg); }
-  #controlDeck .deckLabelR { right: 7%; transform: rotate(0.4deg); }
-
-  /* la junta de dilatación del pavimento hace de separador central:
-     es un elemento del terreno, no una línea dibujada encima */
-  #controlDeck .deckSplit {
-    position: absolute;
-    top: 13px; bottom: 0; left: 50%;
-    width: 3px;
-    margin-left: -1.5px;
-    background: linear-gradient(180deg, rgba(0,0,0,0.5), rgba(0,0,0,0.22) 60%, transparent);
-    box-shadow: 1px 0 0 rgba(120,112,96,0.07);
-  }
+  #controlDeck .deckLabelL { left: 7%; }
+  #controlDeck .deckLabelR { right: 7%; }
 
   /* ---- las zonas de joystick bajan al terreno ----
      Antes ocupaban el 62% inferior de TODA la pantalla, encima del
@@ -826,19 +1007,48 @@ html, body { touch-action: pan-x pan-y; }
   #moveZone, #aimZone {
     top: auto;
     bottom: 0;
-    height: 150px;
+    height: 124px;
   }
 
   html.forceLandscape #moveZone,
-  html.forceLandscape #aimZone { bottom: 0; height: 150px; }
+  html.forceLandscape #aimZone { bottom: 0; height: 124px; }
 
   /* los botones de acción se apoyan justo encima del terreno */
-  #actionCluster { bottom: calc(150px + 10px); }
-  html.forceLandscape #actionCluster { bottom: calc(150px + 10px); right: 8px; }
+  #actionCluster { bottom: calc(124px + 10px); }
+  html.forceLandscape #actionCluster { bottom: calc(124px + 10px); right: 8px; }
 
   /* ---- sticks visibles EN REPOSO ----
      Media opacidad quietos, plena al usarlos. Sin esto el jugador no
      tenía forma de saber que había joysticks. */
   .stickBase, .stickKnob { opacity: 0.42; }
   .stickBase.active, .stickKnob.active { opacity: 1; }
+}
+
+/* ============================================================
+   TOQUES LIMPIOS EN MÓVIL
+   ------------------------------------------------------------
+   Tres molestias distintas que se veían como una sola:
+
+   1. Se pintaba de azul lo que se tocaba. Arriba ya había
+      `user-select:none`, pero iOS necesita además la variante con
+      prefijo: sin ella Safari sigue permitiendo seleccionar el
+      texto de dentro de los botones y lo resalta.
+
+   2. Mantener pulsado sacaba el menú de copiar/compartir. Eso lo
+      corta `-webkit-touch-callout`.
+
+   3. Tocar rápido dos veces un botón (por ejemplo al comprar
+      varias mejoras seguidas) hacía zoom a la página. La cura es
+      `touch-action: manipulation` en los elementos pulsables:
+      desactiva el doble-toque-para-ampliar sin estorbar al toque
+      normal, que es exactamente el caso de uso.
+   ============================================================ */
+* {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button, a, .gearBuy, .menuBtn, .bestTab, [role="button"] {
+  touch-action: manipulation;
 }

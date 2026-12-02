@@ -27,6 +27,28 @@ const BRUTE_EXPLOSION_RADIUS = 80;
   }
 
 function updateBruteAttack(z, distToPlayer, dt){
+      // Contacto cuerpo a cuerpo: empuja y hace daño al pegarse, igual que
+      // el resto de zombies. Esto NUNCA se disparaba en partida real: el
+      // brute sólo aparece desde la oleada 20, la misma oleada en que
+      // arranca la táctica de retirada (TACTICS.RETREAT_WAVE), así que en
+      // updateZombiesAI() siempre tomaba la rama de retirada y volvía
+      // (return) antes de llegar al contacto base de más abajo. Sin esto,
+      // "te empuja... de cerca" del briefing no pasaba nunca — sólo
+      // empujaba el rugido, cada 3.6-5.4s.
+      const meleeRange = 46 * (z.scale || 1);
+      if (distToPlayer <= meleeRange) {
+        z.contactT -= dt;
+        if (z.contactT <= 0) {
+          z.contactT = 0.55;
+          spawnParticles(player.x, groundY + GROUND_DEPTH_OFFSET - player.h*0.6, '#ff2d4e', 8, 100);
+          if (!player.invulnerable) {
+            const pushDir = player.x >= z.x ? 1 : -1;
+            applyKnockback(pushDir, 130);
+          }
+          damagePlayer(Math.round(16 * (typeof zombieDmgMult === 'function' ? zombieDmgMult(z) : 1)));
+        }
+      }
+
       z.attackTimer -= dt;
       if (z.attackTimer <= 0) {
         if (distToPlayer > BRUTE_ROAR_RADIUS + 40) {
@@ -73,9 +95,30 @@ function bruteExplode(z){
   // el jefe y el jugador SIEMPRE están los dos en pantalla durante la pelea.
   const BOSS_ARENA_W = 1000;
   const BOSS_PX = 6.5;
-  const BOSS_H = 235;               // alto del jefe blindado
+  const BOSS_H = 260;                // alto del jefe blindado — medido con
+                                      // flood-fill el bulto CONECTADO al
+                                      // torso (246px real + margen). El
+                                      // intento anterior (300) medía el
+                                      // contorno exterior de TODO el
+                                      // sprite, incluido el estandarte,
+                                      // que cuelga bien arriba y separado
+                                      // del cuerpo por aire — agrandar el
+                                      // rectángulo hasta ahí hacía que las
+                                      // balas "impactaran" en ese hueco
+                                      // vacío antes de llegar al cuerpo.
   const BOSS_HALF_W = 150;          // media silueta (sprite)
-  const BOSS_BODY_HALF_W = 120;     // hitbox real: algo más angosta que el sprite
+  const BOSS_BODY_HALF_W = 140;      // hitbox real: medido con flood-fill
+                                      // el bulto CONECTADO al torso central
+                                      // (131px de un lado, 79px del otro;
+                                      // se usa el mayor + margen, simétrico
+                                      // porque el test de colisión es
+                                      // simétrico). El intento anterior
+                                      // (160) medía el contorno de TODO el
+                                      // sprite, incluido el tanque/
+                                      // estandarte separados del cuerpo —
+                                      // eso metía aire vacío dentro del
+                                      // hitbox, y ahí "pegaban" las balas
+                                      // en vez de en el cuerpo visible.
   const BOSS_STOMP_R = 190;         // radio del manotazo de apartar
   const BOSS_SWAT_TIME = 0.5;       // duración de la animación de empujón         // pisotón por acercarse demasiado
   const BOSS_NEAR_LIMIT = 162;      // hasta dónde puede acercarse el jugador (fases 1-2)
@@ -85,7 +128,7 @@ function bruteExplode(z){
   const BOSS_FLESH_MAX = 100;
 
   // las balas hacen poco daño: el jefe está pensado para durar
-  const BOSS_BULLET_DMG = { pistol: 1, shotgun: 0.9, smg: 0.5 };
+  const BOSS_BULLET_DMG = { pistol: 1, shotgun: 0.9, smg: 0.5, rifle: 1.3 };
 
   const BOSS_MIN_ATTACK_GAP = 0.6;  // dos ataques nunca arrancan pegados
   const BOSS_MORTAR_G = 620;
@@ -194,7 +237,7 @@ function bruteExplode(z){
       fleshHp: BOSS_FLESH_MAX, fleshMax: BOSS_FLESH_MAX,
       state: 'entering', stateT: 1.15, stateStep: 0,
       entryP: 0,
-      bob: 0, flash: 0, stagger: 0, telegraph: 0,
+      bob: 0, flash: 0, stagger: 0, telegraph: 0, coreHitFlash: 0, coreExpuesto: false,
       blinkT: 2 + Math.random()*3, blink: 0,
       twitchT: 2.5 + Math.random()*3, twitch: 0,
       smokeT: 0, sparkT: 0, leakT: 0, groanT: 3,
@@ -322,7 +365,28 @@ function bruteExplode(z){
           bossRicochet(b.x, b.y);
         }
       } else {
-        if (bossBodyHit(b)) {
+        if (boss.phase === 2) {
+          // mismo patrón que fase 1: el núcleo se chequea por radio
+          // PRIMERO, y si la bala todavía no llegó pero va camino a él
+          // (bossRayReachesBox mira la trayectoria, no sólo la posición
+          // actual), se la deja seguir en vez de matarla contra el
+          // cajón general del cuerpo — si no, cualquier bala apuntada
+          // al núcleo (que está en boss.x, el CENTRO geométrico del
+          // cajón de 280px de ancho) moría contra el borde delantero
+          // de ese cajón mucho antes de recorrer los 140px que faltan
+          // para llegar al núcleo de verdad. Eso era "la pared
+          // invisible enfrente del cuadrado".
+          const core = bossWeakPoints().find(w => w.id === 'core');
+          if (core && Math.abs(b.x - core.x) <= core.r && Math.abs(b.y - core.y) <= core.r) {
+            b.dead = true;
+            damageBossBody(dmg, b.x, b.y);
+            return;
+          }
+          if (bossBodyHit(b) && !(core && bossRayReachesBox(b, core))) {
+            b.dead = true;
+            damageBossBody(dmg, b.x, b.y);
+          }
+        } else if (bossBodyHit(b)) {
           b.dead = true;
           damageBossBody(dmg, b.x, b.y);
         }
@@ -337,11 +401,23 @@ function bruteExplode(z){
   }
 
   // ---- feedback de impacto en zona vulnerable: destello + sacudida + gore ----
+  // Las partículas normales (spawnParticles) se dibujan ANTES de drawBoss()
+  // en renderer.js — si el punto de impacto cae dentro de la silueta del
+  // jefe (que es la mayoría de las veces, ya que ahí es donde pega la
+  // bala), el propio sprite del jefe se pinta ENCIMA y las tapa por
+  // completo. Por eso el golpe no se notaba: la chispa existía, pero
+  // quedaba oculta detrás del cuerpo un instante después de aparecer.
+  // 'dot' es un tipo de bossHazard propio, que si se dibuja en
+  // drawBossFX() — comprobado que corre DESPUÉS de drawBoss() — así que
+  // sale siempre visible, por encima del jefe.
   function bossVulnerableHitFX(x, y, color){
     boss.flash = 0.11;
     bossShake(0.09, 3.2);
-    spawnParticles(x, y, color, 5, 100);
-    spawnParticles(x, y, '#ffd35a', 3, 70);
+    for (let i=0;i<6;i++){
+      const a = Math.random()*Math.PI*2, sp = 60 + Math.random()*90;
+      bossHazards.push({ kind:'dot', x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp,
+        color: i < 4 ? color : '#ffd35a', t:0.32, max:0.32 });
+    }
     bossHazards.push({ kind:'spark', x, y, t:0.22, max:0.22, r:16 });
   }
 
@@ -391,12 +467,63 @@ function bruteExplode(z){
 
   function damageBossBody(dmg, x, y){
     if (boss.phase === 2) {
+      // el golpe que llega acá puede ser al cuerpo en general o al
+      // núcleo específicamente — se distingue por dónde cayó la bala,
+      // usando el mismo punto que ya definía el núcleo en fase 1.
+      const core = bossWeakPoints().find(w => w.id === 'core');
+      const esNucleo = !!core && Math.hypot(x - core.x, y - core.y) < core.r + 6;
+
+      // bono de daño por cercanía vertical al núcleo, gradual. Se usa
+      // sólo la altura (no la distancia completa): los golpes al cuerpo
+      // en general siempre colisionan en el BORDE del cajón de colisión
+      // (~140px en X, sea cual sea la altura), así que medir la
+      // distancia completa apenas variaba — la altura es lo que de
+      // verdad distingue "pegó cerca del pecho" de "pegó en la cabeza
+      // o las piernas". A la altura exacta del núcleo da 1.4x, bajando
+      // a 1x a unos 110px arriba o abajo (moderado, no exagerado).
+      let bonoDano = 1;
+      if (core) {
+        const t = Math.max(0, Math.min(1, Math.abs(y - core.y) / 110));
+        bonoDano = 1.4 - 0.4*t;
+      }
+      dmg *= bonoDano;
+
       boss.armorHp -= dmg;
-      bossVulnerableHitFX(x, y, '#ff3b30');
-      spawnParticles(x, y, '#8a2a2a', 2, 70);
+      if (boss.armorHp <= 0) {
+        if (esNucleo) {
+          boss.armorHp = 0;
+        } else {
+          // el blindaje queda colgando de un hilo: los disparos
+          // generales lo debilitan, pero no lo terminan de romper —
+          // hace falta un tiro certero al núcleo para el golpe final
+          boss.armorHp = 1;
+          boss.coreExpuesto = true;   // activa el indicador visual
+        }
+      }
+      // El efecto visual del golpe (destello + partículas) se ancla a un
+      // punto DENTRO del cuerpo visible del jefe, separado de (x,y) — que
+      // es donde la bala en verdad colisionó y puede caer en el borde
+      // del cajón de golpe, fuera de la silueta real en el lado más
+      // angosto (medido antes por flood-fill: ~79px de un lado contra
+      // ~131px del otro, con un cajón simétrico de 140px). Ahí la bala
+      // desaparecía "antes" del jefe a la vista, aunque el golpe sí
+      // contaba. No toca nada de (x,y): eso sigue intacto para el
+      // cálculo de daño, el bono por altura y el chequeo de núcleo,
+      // arriba de esta línea.
+      const vx = esNucleo ? x : boss.x + Math.max(-70, Math.min(70, x - boss.x));
+      const vy = esNucleo ? y : y;
+      bossVulnerableHitFX(vx, vy, esNucleo ? '#ffe27a' : '#ff3b30');
+      spawnParticles(vx, vy, esNucleo ? '#ffcf5a' : '#8a2a2a', esNucleo ? 6 : 2, esNucleo ? 130 : 70);
       playBossHitSound();
       updateBossHUD();
-      if (boss.armorHp <= 0) { boss.armorHp = 0; bossEnterPhase3(); }
+      // el resplandor del núcleo está SIEMPRE visible en fase 2 (es 3-4
+      // veces más grande que el destello de impacto y no se apaga), así
+      // que el chispazo de la bala se perdía contra él — el jugador veía
+      // el resplandor de fondo, pero no notaba que sus balas lo afectaran.
+      // Ahora el golpe hace que ESE mismo resplandor, que ya está mirando
+      // fijo, se dispare visiblemente antes de volver a su pulso normal.
+      boss.coreHitFlash = 0.18;   // mas corto: con fuego sostenido no debe quedar siempre encendido
+      if (boss.armorHp <= 0) bossEnterPhase3();
     } else {
       boss.fleshHp -= dmg;
       bossVulnerableHitFX(x, y, '#ff2d4e');
@@ -880,7 +1007,10 @@ function bruteExplode(z){
     const gl = groundLevel();
     bossHazards.forEach(h => {
       h.t -= dt;
-      if (h.kind === 'flame') {
+      if (h.kind === 'dot') {
+        h.x += h.vx*dt; h.y += h.vy*dt;
+        h.vy += 260*dt;   // gravedad leve, para que caigan como esquirlas
+      } else if (h.kind === 'flame') {
         h.tick -= dt;
         if (h.tick <= 0) {
           h.tick = 0.4;
@@ -988,6 +1118,7 @@ function bruteExplode(z){
 
     boss.bob += dt*(boss.phase >= 3 ? 2.6 : 1.7);
     if (boss.flash > 0) boss.flash -= dt;
+    if (boss.coreHitFlash > 0) boss.coreHitFlash -= dt;
     if (boss.stagger > 0) boss.stagger -= dt;
     if (boss.attackLock > 0) boss.attackLock -= dt;
     for (const k in boss.wp) if (boss.wp[k].flash > 0) boss.wp[k].flash -= dt;
@@ -1456,7 +1587,15 @@ function bruteExplode(z){
   //  Nada de arc(), degradados ni shadowBlur: todo se compone con bloques
   //  del tamaño de un píxel del juego, con ruido temporal, para que arda y
   //  chorree de verdad en vez de parecer una figura geométrica.
-  const FIRE_Q = 5;
+  // A más bajo el nivel de rendimiento (sound.js), más grande la celda:
+  // menos celdas que calcular y pintar en el fuego/ácido procedural, que
+  // es justo lo más caro de la pelea del jefe. De 5 (normal) a 12 (bajo)
+  // son ~5.7x menos celdas para el mismo radio — el pixel art queda más
+  // grueso pero se sigue leyendo bien. Sin sound.js cargado, queda en 5.
+  const FIRE_Q_BASE = 5;
+  function fireQNow(){
+    return (typeof window !== 'undefined' && window.PERF_FIRE_Q) || FIRE_Q_BASE;
+  }
 
   const FIRE_RAMP = ['#fff3c4', '#ffd35a', '#ff9a2a', '#ff5a12', '#c22a06', '#7a1600'];
   const ACID_RAMP = ['#f4ffb4', '#d8f24a', '#8ad13a', '#5e9b22', '#3a6b12', '#1e3c08'];
@@ -1466,17 +1605,27 @@ function bruteExplode(z){
     return ramp[i];
   }
 
-  function fsnap(v){ return Math.round(v/FIRE_Q)*FIRE_Q; }
+  function fsnap(v){ const q = fireQNow(); return Math.round(v/q)*q; }
 
   //  Masa de bloques con el borde deformado. dripDir = -1 saca lenguas de
   //  fuego hacia arriba; +1 deja goterones cayendo (ácido).
   function drawPixelBlob(x, y, r, seed, t, ramp, dripDir){
-    const q = FIRE_Q;
+    const q = fireQNow();
     const ox = fsnap(x), oy = fsnap(y);
     const R = Math.ceil(r/q) + 1;
+    // el bamboleo (wob) nunca pasa de 1.33 (1 + 0.20 + 0.13, ver más
+    // abajo): ninguna celda más allá de 1.34r puede sobrevivir al
+    // descarte real, así que se filtra ACÁ, con una cuenta barata, antes
+    // de pagar atan2+2 senos+hypot para terminar tirándola igual. En
+    // fase 2/3 puede haber 5-6 de estos blobs dibujándose a la vez, cada
+    // uno con ~1200 celdas en su cuadrícula — esto no cambia ni un
+    // píxel de lo que se ve, sólo el trabajo de descartar las esquinas.
+    const rCulling = (r*1.34) * (r*1.34);
     for (let gy=-R; gy<=R; gy++){
       for (let gx=-R; gx<=R; gx++){
         const dx = gx*q, dy = gy*q;
+        const dyw = dy*1.12;
+        if (dx*dx + dyw*dyw > rCulling) continue;
         const ang = Math.atan2(dy, dx);
         const wob = 1 + 0.20*Math.sin(ang*3 + t*11 + seed) + 0.13*Math.sin(ang*5 - t*8 + seed*2.3);
         const d = Math.hypot(dx, dy*1.12) / (r*wob);
@@ -1500,7 +1649,7 @@ function bruteExplode(z){
 
   // columna vertical: mechas independientes que ondean
   function drawFireColumn(x, gl, h, r, seed, t){
-    const q = FIRE_Q;
+    const q = fireQNow();
     for (let i=-r; i<=r; i+=q){
       const f = 1 - Math.abs(i)/r;
       const flick = 0.72 + 0.38*Math.sin(t*12 + i*0.33 + seed);
@@ -1532,7 +1681,7 @@ function bruteExplode(z){
   }
 
   function drawAcidStream(ox, oy, dir, t, ramp){
-    const q = FIRE_Q;
+    const q = fireQNow();
     const steps = 30;
     const frame = Math.floor(t*16);
     // pulso que viaja por el chorro: se nota que lo está expulsando a golpes
@@ -1569,7 +1718,7 @@ function bruteExplode(z){
 
   // charco pegado al suelo, con burbujas que revientan
   function drawPixelPool(x, gl, r, fade, seed, t, ramp){
-    const q = FIRE_Q;
+    const q = fireQNow();
     for (let i=-r; i<=r; i+=q){
       const f = 1 - Math.abs(i)/r;
       const hgt = q*Math.max(1, Math.round((1 + 2.2*Math.pow(Math.max(f,0), 0.7)*(0.75 + 0.35*Math.sin(t*4 + i*0.4 + seed)))*fade));
@@ -1752,7 +1901,7 @@ function bruteExplode(z){
     if (boss.flash > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.min(0.9, boss.flash*6);
+      ctx.globalAlpha = Math.min(0.16, boss.flash*1.1);
       drawSpriteCached(torsoKey + '_hit', rowsFn, BOSS_PALETTE_HIT, px, flip);
       ctx.restore();
     }
@@ -1768,7 +1917,7 @@ function bruteExplode(z){
     if (boss.flash > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.min(0.7, boss.flash*5);
+      ctx.globalAlpha = Math.min(0.13, boss.flash*0.9);
       drawPivotCached('boss_arm_front_hit', () => BOSS_ARM_FRONT, BOSS_PALETTE_HIT, px, flip, 8, 1);
       ctx.restore();
     }
@@ -1843,7 +1992,7 @@ function bruteExplode(z){
     if (boss.flash > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.min(0.9, boss.flash*6);
+      ctx.globalAlpha = Math.min(0.16, boss.flash*1.1);
       drawSpriteCached('cre_body_hit', () => CREATURE_BODY, BOSS_PALETTE_HIT, px, flip);
       ctx.restore();
     }
@@ -1857,7 +2006,7 @@ function bruteExplode(z){
     if (boss.flash > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.min(0.7, boss.flash*5);
+      ctx.globalAlpha = Math.min(0.13, boss.flash*0.9);
       drawPivotCached('cre_arm_big_hit', () => CREATURE_ARM_BIG, BOSS_PALETTE_HIT, px, flip, 8, 1);
       ctx.restore();
     }
@@ -1887,7 +2036,7 @@ function bruteExplode(z){
     if (boss.flash > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.min(0.85, boss.flash*6);
+      ctx.globalAlpha = Math.min(0.15, boss.flash*1.1);
       drawSpriteCached('cre_head_hit', () => CREATURE_HEAD, BOSS_PALETTE_HIT, px, flip);
       ctx.restore();
     }
@@ -1940,10 +2089,20 @@ function bruteExplode(z){
     // brillo del núcleo / carga de ataque
     if (!showCreature && (!boss.wp.core.broken || boss.telegraph > 0)) {
       const pulse = 0.5 + 0.5*Math.sin(performance.now()*0.005);
-      const intensity = boss.wp.core.broken ? boss.telegraph*0.6 : (0.32 + 0.3*pulse + boss.telegraph*0.55);
+      // coreHitFlash: un pico breve cada vez que una bala pega en fase 2.
+      // Sin esto, este resplandor era CONSTANTE y mucho más grande que el
+      // chispazo de la bala — el jugador lo veía siempre encendido y no
+      // podía notar que sus disparos lo afectaran.
+      const golpe = Math.min(1, boss.coreHitFlash / 0.18);
+      const intensity = boss.wp.core.broken ? boss.telegraph*0.6 : (0.32 + 0.3*pulse + boss.telegraph*0.55 + golpe*0.35);
       const cx = boss.x, cy = gl - 124 + entryOff;
-      const rad = 52 + boss.telegraph*34;
-      drawGlow('bossCore', '255,75,25', cx, cy, rad, Math.min(1, intensity));
+      const rad = 52 + boss.telegraph*34 + golpe*14;
+      // drawGlow cachea el bitmap por CLAVE, no por color: si se le pasa
+      // un color distinto con la misma clave 'bossCore', el bitmap ya
+      // horneado en naranja no cambia. Hace falta una clave aparte para
+      // el blanco del golpe.
+      if (golpe > 0.15) drawGlow('bossCoreHit', '255,255,220', cx, cy, rad, Math.min(0.85, intensity));
+      else drawGlow('bossCore', '255,75,25', cx, cy, rad, Math.min(1, intensity));
     }
 
     // recuadros de los puntos débiles (feedback de fase 1)
@@ -1962,6 +2121,28 @@ function bruteExplode(z){
         ctx.strokeRect(wp.x - wp.r, wp.y + entryOff - wp.r, wp.r*2, wp.r*2);
         ctx.restore();
       });
+    }
+
+    // recuadro del núcleo en fase 2: sigue en pantalla igual que en
+    // fase 1, para que quede claro desde el arranque que ahí hay que
+    // pegarle para terminar de romper el blindaje
+    if (boss.phase === 2 && boss.state !== 'entering' && boss.state !== 'break1') {
+      const core = bossWeakPoints().find(w => w.id === 'core');
+      const pulse = 0.5 + 0.5*Math.sin(performance.now()*0.007);
+      ctx.save();
+      ctx.globalAlpha = 0.45 + 0.35*pulse;
+      ctx.strokeStyle = '#ffe27a';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 6]);
+      ctx.lineDashOffset = -performance.now()*0.025;
+      // el margen sube de core.r+4 (44px de lado) a core.r+22 (80px):
+      // el recuadro estaba centrado con precisión matemática en el
+      // núcleo (verificado), pero el RESPLANDOR visual del núcleo llega
+      // a 86px de radio en su punto máximo — se salía del recuadro
+      // chico y parecía que "el núcleo no estaba adentro". Ahora el
+      // recuadro contiene todo el brillo, no sólo el radio de colisión.
+      ctx.strokeRect(core.x - core.r - 22, core.y + entryOff - core.r - 22, (core.r+22)*2, (core.r+22)*2);
+      ctx.restore();
     }
 
     // telégrafo de la onda horizontal
@@ -2016,6 +2197,31 @@ function bruteExplode(z){
   function drawBossFX(){
     const gl = groundLevel();
 
+    // ---- [DEBUG TEMPORAL] contorno del área de golpe del cuerpo ----
+    // Se activa solo con la tecla H. Dibuja EXACTAMENTE el rectángulo
+    // que usa bossBodyHit() para decidir si una bala pegó — en fase 2
+    // en cian, en fase 3 en magenta, para comparar una contra la otra
+    // sin adivinar. Si las balas entran al rectángulo y no pasa nada,
+    // el problema es de daño. Si las balas NUNCA entran al rectángulo
+    // aunque visualmente toquen al jefe, el problema es de posición/
+    // cámara — y eso se ve al toque comparando el rectángulo contra
+    // el sprite en la pantalla real donde se está jugando.
+    if (boss && !boss.dead && window.__debugBossBox) {
+      const halfW = boss.phase >= 3 ? 62 : BOSS_BODY_HALF_W;
+      const h = boss.phase >= 3 ? 195 : BOSS_H;
+      ctx.save();
+      ctx.strokeStyle = boss.phase >= 3 ? '#ff2de0' : '#00e5ff';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6,4]);
+      ctx.strokeRect(boss.x - halfW, gl - h, halfW*2, h + 4);
+      // cruz en boss.x, para ver el centro exacto sin ambigüedad
+      ctx.beginPath();
+      ctx.moveTo(boss.x - 10, gl); ctx.lineTo(boss.x + 10, gl);
+      ctx.moveTo(boss.x, gl - 10); ctx.lineTo(boss.x, gl + 10);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     bossHazards.forEach(h => {
       if (h.kind === 'column' && h.fired) {
         const life = h.t/h.up;
@@ -2041,6 +2247,14 @@ function bruteExplode(z){
         ctx.arc(h.x, h.y, h.r*(0.3 + p*1.3), 0, Math.PI*2);
         ctx.stroke();
         ctx.restore();
+      } else if (h.kind === 'dot') {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, h.t/h.max);
+        ctx.fillStyle = h.color;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 2.4, 0, Math.PI*2);
+        ctx.fill();
+        ctx.restore();
       }
     });
 
@@ -2059,7 +2273,7 @@ function bruteExplode(z){
         for (let i=0;i<p.trail.length;i++){
           const q0 = p.trail[i], f = (i+1)/p.trail.length;
           ctx.fillStyle = rampColor(ACID_RAMP, 0.45 + (1-f)*0.45);
-          const sz = FIRE_Q*(0.5 + f);
+          const sz = fireQNow()*(0.5 + f);
           ctx.fillRect(fsnap(q0.x), fsnap(q0.y + (1-f)*6), sz, sz);
         }
         drawPixelBlob(p.x, p.y, p.r*1.5, p.wob, tt, ACID_RAMP, 1);
@@ -2071,7 +2285,7 @@ function bruteExplode(z){
             const a0 = p.trail[i], a1 = p.trail[i+1];
             const f = (i+1)/p.trail.length;
             if (acid) {
-              const sz = FIRE_Q*(0.6 + f*1.6);
+              const sz = fireQNow()*(0.6 + f*1.6);
               ctx.fillStyle = rampColor(ACID_RAMP, 0.35 + (1-f)*0.5);
               ctx.fillRect(fsnap(a1.x), fsnap(a1.y + (1-f)*8), sz, sz);
             }
@@ -2084,7 +2298,7 @@ function bruteExplode(z){
           for (let i=0;i<p.trail.length;i++){
             const q0 = p.trail[i], f = (i+1)/p.trail.length;
             ctx.fillStyle = f > 0.7 ? '#c22a06' : (f > 0.4 ? '#7a1600' : '#3a1608');
-            const sz = FIRE_Q*(0.6 + f*1.4);
+            const sz = fireQNow()*(0.6 + f*1.4);
             ctx.fillRect(fsnap(q0.x + Math.sin(tt*9 + i)*3), fsnap(q0.y + (1-f)*6), sz, sz);
           }
           drawFireBlob(p.x, p.y, p.r*1.9, p.wob || 0, tt);

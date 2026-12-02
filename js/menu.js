@@ -832,6 +832,15 @@
         window.__openBestiary();
         return;
       }
+      // Arsenal: armas, niveles y equipamiento (arsenal.js)
+      if (btn.dataset.mod === 'Equipo táctico' && typeof window.__openEquipo === 'function'){
+        window.__openEquipo();
+        return;
+      }
+      if (btn.dataset.mod === 'Arsenal' && typeof window.__openArsenal === 'function'){
+        window.__openArsenal();
+        return;
+      }
       btn.classList.remove('shake');
       void btn.offsetWidth;               // reinicia la animación
       btn.classList.add('shake');

@@ -124,7 +124,9 @@ def main():
         return 2
 
     html = open('index.html', encoding='utf-8').read()
-    orden = re.findall(r'<script src="(?:js/)?([^"]+\.js)"', html)
+    # el ?v=N que lleva cada archivo para saltarse la cache del navegador
+    # no forma parte del nombre: se recorta antes de buscarlo en disco
+    orden = re.findall(r'<script src="(?:js/)?([^"?]+\.js)(?:\?[^"]*)?"', html)
 
     base = 'js' if os.path.isdir('js') else '.'
     ruta = lambda f: os.path.join(base, f)

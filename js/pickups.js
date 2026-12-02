@@ -50,7 +50,14 @@ function supplyAmmoBonus(){ return _supplyAmmoBonus; }
   // ---- probabilidades de suministro al cerrar una oleada ----
   // el botiquín SOLO se sortea si el jugador viene herido: regalarle vida
   // a alguien que está al 100% no premia nada y rompe la tensión.
-  const MEDKIT_CHANCE = 0.20;        // 20% si la vida está por debajo del umbral
+  // Antes era una sola probabilidad fija (20%) que se activaba entera o
+  // nada en cuanto la vida cruzaba el umbral — con 64% de vida tenías la
+  // misma chance que con 5%, que es justo cuando más urge un botiquín.
+  // Ahora la probabilidad SUBE cuanto más crítica está la vida: en el
+  // umbral sigue siendo 20% (nada cambia para quien está "algo tocado"),
+  // pero se acerca a MEDKIT_CHANCE_MAX a medida que la vida se acerca a 0.
+  const MEDKIT_CHANCE_MIN = 0.20;    // justo al cruzar el umbral
+  const MEDKIT_CHANCE_MAX = 0.55;    // con la vida cerca de 0
   const MEDKIT_HEALTH_THRESHOLD = 0.65;
   const SUPPLY_CHANCE = 0.07;        // 7% — la caja buena, mucho más rara
   const SUPPLY_AMMO_STEP = 3;        // +3 de cargador permanente
@@ -252,8 +259,12 @@ function rollSupplyDrop(){
     spawnSupplyDrop('supply');
     return;
   }
-  if (frac < MEDKIT_HEALTH_THRESHOLD && Math.random() < MEDKIT_CHANCE){
-    spawnSupplyDrop('medkit');
+  if (frac < MEDKIT_HEALTH_THRESHOLD){
+    // 0 justo en el umbral, 1 con la vida en el suelo — interpolación
+    // lineal simple entre MIN y MAX según qué tan crítica está la vida
+    const urgencia = 1 - (frac / MEDKIT_HEALTH_THRESHOLD);
+    const chance = MEDKIT_CHANCE_MIN + (MEDKIT_CHANCE_MAX - MEDKIT_CHANCE_MIN) * urgencia;
+    if (Math.random() < chance) spawnSupplyDrop('medkit');
   }
 }
 
@@ -344,10 +355,22 @@ function drawPickups(){
 
   // ---- monedas ----
   const brillo = getGlow('coin', 14, '255,209,102', 0.42);
+  const bajoRendimiento = window.PERF_NIVEL === 'bajo';
   groundCoins.forEach(c => {
     if (c.x < camX - 40 || c.x > camX + W + 40) return;
-    // parpadeo de aviso en los últimos segundos
+    // parpadeo de aviso en los últimos segundos (se mantiene siempre:
+    // es la señal de "se te va a escapar", no un adorno)
     if (c.life < COIN_BLINK && Math.floor(c.life*9) % 2 === 0) return;
+
+    if (bajoRendimiento){
+      // estática: un solo drawImage, sin halo, sin giro, sin flote —
+      // nada de trigonometría ni matrices extra por moneda y por frame
+      ctx.save();
+      ctx.translate(c.x, c.y + 7);
+      drawSpriteCached('coin', () => COIN_GRID, COIN_PALETTE, COIN_PX, false);
+      ctx.restore();
+      return;
+    }
 
     const flota = c.landed ? Math.sin(c.bob)*1.6 : 0;
     // las monedas de mucho valor se ven más gordas, para que se note

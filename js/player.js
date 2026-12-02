@@ -26,7 +26,11 @@ let footstepTimer = 0;
 
   function dashCooldownNow(){
     const upgBonus = (typeof UPG !== 'undefined') ? UPG.dashCooldownBonus() : 0;
-    return Math.max(DASH_COOLDOWN - (wave-1)*0.105 - upgBonus, 3);
+    // el piso era un 3 fijo: con la mejora legendaria de dash necesitaba
+    // poder bajar más, así que ahora lo decide UPG.dashCooldownFloor()
+    // (3 salvo que se haya tomado esa mejora, entonces 1)
+    const piso = (typeof UPG !== 'undefined') ? UPG.dashCooldownFloor() : 3;
+    return Math.max(DASH_COOLDOWN - (wave-1)*0.105 - upgBonus, piso);
   }
 
   // ---- GATO SOLDADO DE ÉLITE ----------------------------------------
@@ -194,10 +198,7 @@ let footstepTimer = 0;
   //  acumulativos (la etapa 3 incluye lo de la 1 y la 2) y se aplican con
   //  applyOverlay igual que las heridas de los zombies o el jefe.
   function playerDamageStage(){
-    // contra el máximo EFECTIVO: si no, con una mejora de vida máxima el
-    // soldado se veía intacto mientras la barra ya marcaba dos tercios
-    const max = (typeof UPG !== 'undefined') ? UPG.effectiveMaxHealth() : MAX_HEALTH;
-    const f = health / max;
+    const f = health / MAX_HEALTH;
     if (f > 0.72) return 0;
     if (f > 0.45) return 1;
     if (f > 0.22) return 2;
@@ -270,12 +271,17 @@ let footstepTimer = 0;
     const angle = Math.atan2(aimDY, aimDX);
     const mx = m.x, my = flip ? -m.y : m.y;
     const cos = Math.cos(angle), sin = Math.sin(angle);
-    const shoulderY = -GUN_Y_OFFSET + 4;
+    // pivote real de la mano de la skin ACTIVA (definido en renderer.js,
+    // usado también para dibujar el arma) — antes acá había el hombro de
+    // Cabo escrito fijo, así que con otra skin el arma se veía bien
+    // puesta pero la bala nacía de un punto distinto (más abajo)
+    const pivot = (typeof skinHandPivot === 'function')
+      ? skinHandPivot() : { x: facing*3, y: -GUN_Y_OFFSET + 4 };
     const moving = Math.abs(player.vx) > 5;
     const bobY = Math.sin(player.bob) * (moving ? 2.2 : 0.4);
     return {
-      x: player.x + facing*3 + (mx*cos - my*sin),
-      y: groundY + GROUND_DEPTH_OFFSET + bobY + shoulderY + (mx*sin + my*cos)
+      x: player.x + pivot.x + (mx*cos - my*sin),
+      y: groundY + GROUND_DEPTH_OFFSET + bobY + pivot.y + (mx*sin + my*cos)
     };
   }
 

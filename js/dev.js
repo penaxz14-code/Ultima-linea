@@ -100,6 +100,13 @@ function devInvulnerable(){ return devMode; }
   // el botón no serviría de nada porque bastaría con pulsar G
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyG' && abierto) window.__toggleDevMode();
+    // [DEBUG TEMPORAL] tecla H: muestra el contorno real del hitbox
+    // del jefe (cian en fase 2, magenta en fase 3), para comparar contra
+    // dónde visualmente pega la bala en la pantalla real de cada quien
+    if (e.code === 'KeyH' && abierto) {
+      window.__debugBossBox = !window.__debugBossBox;
+      console.log('contorno del hitbox del jefe:', window.__debugBossBox ? 'ON' : 'OFF');
+    }
   });
 
   refresh();
@@ -131,9 +138,41 @@ function devInvulnerable(){ return devMode; }
   function pintarCandado(){
     btn.style.display = abierto ? '' : 'none';
     if (btnSkip) btnSkip.style.display = abierto ? '' : 'none';
+    if (lector) lector.style.display = abierto ? '' : 'none';
     // al cerrar, el modo dev no puede quedarse activo por la puerta de atrás
     if (!abierto && devMode) window.__toggleDevMode();
   }
+
+  /* ---- lector de diagnóstico ----
+     Sólo se ve con las herramientas abiertas, así que los que prueban el
+     juego no lo ven nunca. Muestra las medidas de las que depende la
+     altura de la calle, para poder resolver de un vistazo si algún día
+     vuelve a no cuadrar en un dispositivo concreto. */
+  const lector = document.createElement('div');
+  lector.id = 'devReadout';
+  lector.style.cssText =
+    'position:absolute;left:50%;bottom:6px;transform:translateX(-50%);' +
+    'z-index:12;pointer-events:none;font-family:"Courier New",monospace;' +
+    'font-size:9px;letter-spacing:1px;color:#6fd0ff;opacity:0.75;' +
+    'text-shadow:0 1px 0 rgba(0,0,0,0.9);white-space:nowrap;';
+  const zonaJuego = document.getElementById('gameArea');
+  if (zonaJuego) zonaJuego.appendChild(lector);
+
+  setInterval(() => {
+    if (!abierto) return;
+    const mz = document.getElementById('moveZone');
+    const cv = document.getElementById('canvas');
+    const gY = (typeof groundY !== 'undefined') ? Math.round(groundY) : '?';
+    const alto = cv ? Math.round(cv.clientHeight) : '?';
+    const zonaAlto = mz ? Math.round(mz.offsetHeight) : '?';
+    const asfalto = (typeof groundY !== 'undefined' && cv)
+      ? Math.round(cv.clientHeight - groundY) : '?';
+    lector.textContent =
+      'H:' + alto + '  groundY:' + gY + '  asfalto:' + asfalto +
+      '  moveZone:' + zonaAlto + '  coarse:' +
+      ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 1 : 0) +
+      '  touch:' + (navigator.maxTouchPoints || 0);
+  }, 500);
 
   function alternarCandado(){
     abierto = !abierto;

@@ -7,10 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>ÚLTIMA LÍNEA</title>
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="menu.css">
-<link rel="stylesheet" href="shop.css">
-<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="style.css?v=133">
+<link rel="stylesheet" href="menu.css?v=133">
+<link rel="stylesheet" href="shop.css?v=133">
+<link rel="stylesheet" href="hud.css?v=133">
 </head>
 <body>
 <div id="wrap">
@@ -29,10 +29,18 @@
         <div id="hudMid">
           <div class="coinPlate">MONEDAS <span id="coinVal" class="val">0</span><svg class="coinIco" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="4" height="1" fill="#8a6510"/><rect x="0" y="1" width="1" height="1" fill="#8a6510"/><rect x="1" y="1" width="1" height="1" fill="#c89a20"/><rect x="2" y="1" width="2" height="1" fill="#ffd166"/><rect x="4" y="1" width="1" height="1" fill="#c89a20"/><rect x="5" y="1" width="1" height="1" fill="#8a6510"/><rect x="0" y="2" width="1" height="1" fill="#8a6510"/><rect x="1" y="2" width="2" height="1" fill="#ffd166"/><rect x="3" y="2" width="1" height="1" fill="#fff3c4"/><rect x="4" y="2" width="1" height="1" fill="#ffd166"/><rect x="5" y="2" width="1" height="1" fill="#8a6510"/><rect x="0" y="3" width="1" height="1" fill="#8a6510"/><rect x="1" y="3" width="1" height="1" fill="#ffd166"/><rect x="2" y="3" width="1" height="1" fill="#fff3c4"/><rect x="3" y="3" width="2" height="1" fill="#ffd166"/><rect x="5" y="3" width="1" height="1" fill="#8a6510"/><rect x="0" y="4" width="1" height="1" fill="#8a6510"/><rect x="1" y="4" width="1" height="1" fill="#c89a20"/><rect x="2" y="4" width="2" height="1" fill="#ffd166"/><rect x="4" y="4" width="1" height="1" fill="#c89a20"/><rect x="5" y="4" width="1" height="1" fill="#8a6510"/><rect x="1" y="5" width="4" height="1" fill="#8a6510"/></svg></div>
           <div>ARMA <span id="weaponVal" class="val">PISTOLA</span></div>
+          <!-- granada/molotov: ocultos hasta desbloquearlos y equiparlos
+               en el Arsenal (throwables.js decide con ARSENAL.isObjetoEquipped) -->
+          <div id="grenadeHudRow" class="hidden">GRANADAS <span id="grenadeVal" class="val">0</span></div>
+          <div id="molotovHudRow" class="hidden">MOLOTOV <span id="molotovVal" class="val">0</span></div>
         </div>
       </div>
 
       <div id="healthOuter"><div id="healthInner"></div></div>
+
+      <!-- bandeja de consumibles activos (Adrenalina, Ácido, Regeneración):
+           upgrades.js escribe acá directo cada vez que cambia un temporizador -->
+      <div id="buffTray" class="hidden"></div>
 
       <!-- barra del jefe: 3 segmentos, uno por fase. La rellena
            updateBossHUD() en bosses.js; ui.js recoge los <i> -->
@@ -68,6 +76,10 @@
         <button id="btnSwitchWeapon" title="Cambiar arma (Q)">⟲<span id="weaponSwitchLabel">P</span></button>
         <button id="btnFire">DISPARAR</button>
         <button id="btnDash" title="Dash (Shift)">DASH</button>
+        <!-- arrojadizos: sólo si están desbloqueados y equipados en el
+             Arsenal — throwables.js les quita "hidden" cuando corresponde -->
+        <button id="btnGrenade" class="hidden thrBtn thrBtnGrenade" title="Granada (5 o G)">GRAN<span class="thrCount">0</span></button>
+        <button id="btnMolotov" class="hidden thrBtn thrBtnMolotov" title="Molotov (6 o M)">MOLO<span class="thrCount">0</span></button>
       </div>
     </div>
 
@@ -83,6 +95,10 @@
       <div id="actionCluster">
         <button id="btnDashMobile" title="Dash">DASH</button>
         <button id="btnSwitchWeaponMobile" title="Cambiar arma">⟲<span id="weaponSwitchLabelMobile">P</span></button>
+        <!-- arrojadizos: sólo si están desbloqueados y equipados en el
+             Arsenal — throwables.js les quita "hidden" cuando corresponde -->
+        <button id="btnGrenadeMobile" class="hidden thrBtn thrBtnGrenade" title="Granada">GRAN<span class="thrCount">0</span></button>
+        <button id="btnMolotovMobile" class="hidden thrBtn thrBtnMolotov" title="Molotov">MOLO<span class="thrCount">0</span></button>
       </div>
     </div>
 
@@ -118,9 +134,9 @@
             <span class="mbText"><b>ARSENAL</b><i>armas, miras y munición</i></span>
           </button>
 
-          <button type="button" class="menuBtn" data-mod="Mejoras">
-            <span class="mbIcon"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,2 21,11.5 16,11.5 16,15.5 8,15.5 8,11.5 3,11.5"/><rect x="8" y="17.5" width="8" height="2.6"/></svg></span>
-            <span class="mbText"><b>MEJORAS</b><i>puntos de mejora permanentes</i></span>
+          <button type="button" class="menuBtn" data-mod="Equipo táctico">
+            <span class="mbIcon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 2 L12 5.2 L15.6 2 L19.4 3.6 C20.6 4.1 21.2 5 21.2 6.2 V20 C21.2 21 20.6 21.6 19.6 21.6 H4.4 C3.4 21.6 2.8 21 2.8 20 V6.2 C2.8 5 3.4 4.1 4.6 3.6 Z"/><rect x="10.9" y="5" width="2.2" height="16.6" fill="#12170f"/><rect x="4.6" y="9.2" width="4.6" height="3.6" fill="#12170f"/><rect x="14.8" y="9.2" width="4.6" height="3.6" fill="#12170f"/><rect x="4.6" y="14.6" width="4.6" height="3.2" fill="#12170f"/><rect x="14.8" y="14.6" width="4.6" height="3.2" fill="#12170f"/><rect x="9.4" y="7.4" width="5.2" height="1.4" fill="#12170f"/></svg></span>
+            <span class="mbText"><b>EQUIPO TÁCTICO</b><i>aspecto del operador</i></span>
           </button>
 
           <button type="button" class="menuBtn" data-mod="El bestiario">
@@ -149,7 +165,10 @@
         </div>
 
         <div id="menuFooter">
-          <button type="button" id="btnToggleHelp" class="linkBtn" onclick="window.__toggleHelp()">▼ más detalles (controles, oleadas, enemigos especiales)</button>
+          <div class="footerLinks">
+            <button type="button" id="btnOpenTutorial" class="linkBtn linkBtnTutorial">▶ CÓMO JUGAR</button>
+            <button type="button" id="btnToggleHelp" class="linkBtn" onclick="window.__toggleHelp()">▼ más detalles (controles, oleadas, enemigos especiales)</button>
+          </div>
           <span id="menuVer">v1.0 · PROTOCOLO ÚLTIMA LÍNEA</span>
         </div>
 
@@ -157,6 +176,7 @@
 
         <div id="helpDetails" class="hidden">
           <div class="briefCard">
+            <button type="button" class="briefClose" onclick="window.__toggleHelp()" aria-label="Cerrar">✕</button>
             <h3>BRIEFING</h3>
             <p>Muévete con ◀▶. <b>Apunta</b> con el mouse o el joystick ámbar. Pausa con P o el botón ❚❚. La recarga es automática al vaciar el cargador.<br>
             <span class="h">Cabeza</span>: el primer tiro arranca un pedazo y lo ralentiza; el segundo remata.<br>
@@ -172,25 +192,30 @@
 
   </div>
 </div>
-<script src="js/audio.js"></script>
-<script src="js/particles.js"></script>
-<script src="js/pickups.js"></script>
-<script src="js/renderer.js"></script>
-<script src="js/cars.js"></script>
-<script src="js/scenery.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/input.js"></script>
-<script src="js/player.js"></script>
-<script src="js/weapons.js"></script>
-<script src="js/enemies.js"></script>
-<script src="js/bosses.js"></script>
-<script src="js/upgrades.js"></script>
-<script src="js/shop.js"></script>
-<script src="js/dev.js"></script>
-<script src="js/hud.js"></script>
-<script src="js/sound.js"></script>
-<script src="js/bestiary.js"></script>
-<script src="js/game.js"></script>
-<script src="js/menu.js"></script>
+<script src="js/audio.js?v=133"></script>
+<script src="js/particles.js?v=133"></script>
+<script src="js/pickups.js?v=133"></script>
+<script src="js/renderer.js?v=133"></script>
+<script src="js/cars.js?v=133"></script>
+<script src="js/scenery.js?v=133"></script>
+<script src="js/ui.js?v=133"></script>
+<script src="js/input.js?v=133"></script>
+<script src="js/player.js?v=133"></script>
+<script src="js/skins.js?v=133"></script>
+<script src="js/weapons.js?v=133"></script>
+<script src="js/enemies.js?v=133"></script>
+<script src="js/bosses.js?v=133"></script>
+<script src="js/upgrades.js?v=133"></script>
+<script src="js/shop.js?v=133"></script>
+<script src="js/dev.js?v=133"></script>
+<script src="js/hud.js?v=133"></script>
+<script src="js/sound.js?v=133"></script>
+<script src="js/bestiary.js?v=133"></script>
+<script src="js/arsenal.js?v=133"></script>
+<script src="js/equipo.js?v=133"></script>
+<script src="js/tutorial.js?v=133"></script>
+<script src="js/throwables.js?v=133"></script>
+<script src="js/game.js?v=133"></script>
+<script src="js/menu.js?v=133"></script>
 </body>
 </html>

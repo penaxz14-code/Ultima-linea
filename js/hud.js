@@ -62,7 +62,7 @@
   }
 
   /* ---------- 2 · lectores que reaccionan al cambiar ---------- */
-  ['scoreVal','waveVal','coinVal','ammoVal','weaponVal'].forEach(id => {
+  ['scoreVal','waveVal','coinVal','ammoVal','weaponVal','grenadeVal','molotovVal'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     const plate = el.closest('#hudTop > div, #hudMid > div') || el.parentElement;

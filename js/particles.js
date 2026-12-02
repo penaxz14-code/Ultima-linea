@@ -12,10 +12,17 @@ let particles, embers;
   }
 
   const MAX_PARTICLES = 220;
+  // sound.js resuelve el nivel (alto/medio/bajo) a este número y lo deja
+  // en window.PERF_MAX_PARTICLES. Se lee en cada spawn, así cambiar el
+  // nivel se nota al toque sin reiniciar la partida. Sin ese archivo
+  // cargado, queda en el valor normal de siempre.
+  function maxParticlesNow(){
+    return (typeof window !== 'undefined' && window.PERF_MAX_PARTICLES) || MAX_PARTICLES;
+  }
 
   function spawnParticles(x, y, color, n, spread){
     for (let i=0;i<n;i++){
-      if (particles.length >= MAX_PARTICLES) return;
+      if (particles.length >= maxParticlesNow()) return;
       const ang = Math.random()*Math.PI*2;
       const spd = Math.random()*(spread||140)+30;
       particles.push({
@@ -31,7 +38,7 @@ let particles, embers;
 
   function spawnChunks(x, y, color, n, spread){
     for (let i=0;i<n;i++){
-      if (particles.length >= MAX_PARTICLES) return;
+      if (particles.length >= maxParticlesNow()) return;
       const ang = Math.random()*Math.PI*2;
       const spd = Math.random()*(spread||140)+40;
       particles.push({
@@ -48,7 +55,15 @@ let particles, embers;
     }
   }
 
+  // Se apaga del todo en modo BAJO (sound.js), no se escala: son las 3
+  // funciones que producen TODA la sangre/gore de zombie, y en combate
+  // son las que más se disparan — cada impacto llama a alguna de éstas.
+  // Cortarlas acá centraliza el apagado sin tocar los muchos sitios de
+  // enemies.js que las invocan.
+  function perfBajo(){ return window.PERF_NIVEL === 'bajo'; }
+
   function spawnHeadHitGore(x, y, isKill){
+    if (perfBajo()) return;
     spawnParticles(x, y, '#ff2d4e', isKill?14:7, isKill?180:120);
     spawnChunks(x, y, '#e8d9a8', isKill?8:3, isKill?170:110);
     spawnChunks(x, y-2, '#f2f2f2', isKill?3:1, isKill?130:80);
@@ -56,12 +71,14 @@ let particles, embers;
   }
 
   function spawnHelmetHitGore(x, y, broke){
+    if (perfBajo()) return;
     spawnParticles(x, y, '#e8c840', broke?6:3, 90);
     spawnChunks(x, y, '#3a4a2e', broke?7:2, broke?150:70);
     if (broke) spawnChunks(x, y, '#5c7048', 3, 130);
   }
 
   function spawnBodyHitGore(x, y, isKill){
+    if (perfBajo()) return;
     spawnParticles(x, y, '#ff2d4e', isKill?16:7, isKill?170:100);
     spawnChunks(x, y, isKill?'#6b3a2a':'#4f7a35', isKill?7:2, isKill?160:90);
   }

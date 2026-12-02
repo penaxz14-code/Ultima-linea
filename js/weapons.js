@@ -6,7 +6,14 @@ let fireCd;
 
 let weapon = 'pistol';
 
-let hasShotgun = false, hasSMG = false;
+// la pistola se retira al comprar la primera arma del equipamiento
+let pistolRetired = false;
+
+let hasShotgun = false, hasSMG = false, hasRifle = false;
+
+// La Arpía: enfriamiento del "clic" de arma atascada, para que mantener
+// apretado el gatillo con el arma bloqueada no repita el sonido cada frame
+let arpiaJamClickCd = 0;
 
   const FIRE_CD = 0.26;
 
@@ -103,6 +110,74 @@ let hasShotgun = false, hasSMG = false;
     "..M........."
   ];
 
+  /* ============================================================
+     RIFLE DE PRECISIÓN — sprite de grano fino
+     ------------------------------------------------------------
+     Salido de claude/rifle_gen.py, igual que la Arpía: el dibujo se
+     define en Python y de ahí se emiten paleta y rejilla. NO se edita
+     a mano acá — se retoca el generador y se vuelve a emitir.
+
+     Las otras tres armas son rejillas de 12x6 dibujadas a GUN_PX (2.7).
+     Ésta es de 38x12 dibujada a la MITAD de píxel:
+
+        12 filas * 1.35  ==  6 filas * 2.7  ==  16.2 px de alto
+
+     O sea, exactamente la misma altura en pantalla que las demás — el
+     arma sigue calzando con la mano sin tocar el render — pero con
+     cuatro veces más píxeles de detalle. El largo sí crece (51 px
+     contra 32), que es justo lo que tiene que leerse de un vistazo:
+     esto es un rifle, no una pistola grande.
+     ============================================================ */
+  const RIFLE_PX_SCALE = 0.5;
+
+  const RIFLE_PALETTE = {
+    D:'#1e2126',   // sombra profunda / huecos
+    A:'#474e57',   // acero del cajón de mecanismos
+    a:'#343a42',   // acero en sombra
+    S:'#8b94a0',   // brillo de acero
+    W:'#524c30',   // polímero oliva
+    w:'#3a3623',   // polímero en sombra
+    V:'#706946',   // polímero iluminado
+    L:'#a8f0ff',   // cristal de la mira
+    l:'#347a92',   // borde del cristal
+    B:'#4e555e',   // cañón
+    b:'#373c44',   // cañón en sombra
+    R:'#26292e',   // freno de boca
+    C:'#a68542'    // latón del cerrojo
+  };
+
+  const RIFLE_GRID = [
+    "...................aa.................",
+    "..............lASSSSSSSSAlL...........",
+    "..............lAAAAAAAAAAll...........",
+    ".....VVVVVVV....a......a..............",
+    "wwVVVVVVVVASSSSaaaaaaaa..........RAAA.",
+    "DwWWWWWWWWAAAAAAAAACCCBSSSSSbSbSbRRRR.",
+    "DwWDDDDWWWAAAAAADDDAACbbbbbbbbbbbRaRa.",
+    "DwWDDDDwWWAAAAAAAAAAAAwWWWWw.....RRRR.",
+    "Dwwwwwwwwwaaaaaaaaaaaaa...aa..........",
+    "ww..........wVVV.aaaA.....a...........",
+    "............wWWW.aaaA.....S...........",
+    "............wWWw.aDDa................."
+  ];
+
+  // tamaño de píxel de cada arma: sólo el rifle usa rejilla fina
+  function gunPxFor(w){
+    return w === 'rifle' ? GUN_PX * RIFLE_PX_SCALE : GUN_PX;
+  }
+
+  // el cañón del rifle acaba mucho más adelante que el de las otras
+  // armas: sin esto la bala nacía a mitad del cañón. player.js usa el
+  // valor por defecto (x:34) para todo lo que no esté acá.
+  const GUN_MUZZLE = { rifle: { x: 50, y: -1 } };
+
+  /* Penetración innata del rifle. Se SUMA a UPG.pierceCount() (la mejora
+     de perforación), no la reemplaza: quien invirtió en esa mejora sigue
+     notándola. Es lo que convierte al rifle en la respuesta al enjambre
+     de Rastreros del capítulo 2 — una bala bien puesta en el pasillo
+     limpia la fila entera en vez de un bicho. */
+  const RIFLE_PIERCE = 2;
+
   // ---- zonas de rango óptimo por arma: cada arma "manda" en su distancia ----
   // pistola: francotiradora a media-larga distancia
   // escopeta: ejecutora de corto alcance, penaliza fuera de rango
@@ -110,10 +185,14 @@ let hasShotgun = false, hasSMG = false;
   // esto es un multiplicador de daño APARTE del de UPG: enemies.js combina
   // BASE_BULLET_DMG[b.wep] (categoría de arma) * b.damage (esta zona) y
   // recién ese total pasa por UPG.damage() para críticos/bonos
+  // rifle: la franja LARGA que hasta ahora no cubría nadie. Arranca justo
+  // donde muere la pistola (260) para que no quede un hueco muerto entre
+  // las dos, y llega casi al borde de la pantalla.
   const WEAPON_RANGES = {
     pistol:  { min:140, max:260 },
     shotgun: { min:50,  max:120 },
-    smg:     { min:90,  max:180 }
+    smg:     { min:90,  max:180 },
+    rifle:   { min:250, max:560 }
   };
 
   function isInWeaponRange(w, dist){
@@ -179,31 +258,79 @@ let hasShotgun = false, hasSMG = false;
       stats.spread = (inRange ? 0.01 : 0.14) * upgSpread;
       stats.fireRate = inRange ? FIRE_CD*0.4 : FIRE_CD*0.5;
     }
+    else if (w === 'rifle'){
+      // El castigo por tenerlo encima es el más duro del arsenal (0.4
+      // contra el 0.6 de la pistola): un rifle de cerrojo con la mira
+      // pegada a la cara no sirve para quitarse a nadie de encima. Ésa
+      // es la contrapartida de pegar más fuerte que nada a distancia.
+      const inRange = vsBoss || isInWeaponRange('rifle', dist);
+      stats.damage = inRange ? 3.2 : 0.4;
+      stats.spread = (inRange ? 0 : 0.10) * upgSpread;
+      stats.knockback = inRange ? 1.5 : 0.5;
+      stats.fireRate = FIRE_CD * 1.85;   // el más lento: ~0.48 s por disparo
+    }
     // premio del cargador perfecto: dispara más rápido hasta vaciarlo
     stats.fireRate *= magFireBonus;
+    // nivel permanente del arma (arsenal.js): +9% de daño por nivel.
+    // Va acá, sobre el daño de ZONA ya calculado, para que enemies.js lo
+    // reciba dentro de b.damage como cualquier otro multiplicador y no
+    // haya que tocar la cadena de daño de los enemigos.
+    if (typeof ARSENAL !== 'undefined'){
+      stats.damage *= ARSENAL.weaponDamageMult(w);
+      // fireRate es un TIEMPO de espera: se divide para que subir de
+      // nivel acorte la espera en vez de alargarla
+      stats.fireRate /= ARSENAL.weaponFireRateMult(w);
+    }
     return stats;
   }
 
   // ---- armas: cambio en caliente ----
+  /* La pistola es el arma de arranque, no una más del inventario: en
+     cuanto comprás cualquiera de las dos armas del equipamiento, se
+     retira. Sirve para aguantar las primeras oleadas y nada más — sin
+     esto quedaba como una opción muerta en el selector durante toda la
+     partida, porque cualquier arma comprada la supera en todo.
+     La marca la pone shop.js al comprar, y game.js la limpia en cada
+     partida nueva. */
   function ownedWeaponsList(){
-    const list = ['pistol'];
+    const list = [];
+    if (!pistolRetired) list.push('pistol');
     if (hasShotgun) list.push('shotgun');
     if (hasSMG) list.push('smg');
+    if (hasRifle) list.push('rifle');
+    // red de seguridad: nunca dejar al jugador sin nada con lo que disparar
+    if (!list.length) list.push('pistol');
     return list;
   }
 
   function weaponLabel(w){
     if (w === 'shotgun') return 'ESCOPETA';
     if (w === 'smg') return 'METRALLETA';
+    if (w === 'rifle') return 'RIFLE';
     return 'PISTOLA';
   }
 
   function updateWeaponHUD(){
     weaponVal.textContent = weaponLabel(weapon);
-    const shortLabel = weapon === 'shotgun' ? 'E' : (weapon === 'smg' ? 'M' : 'P');
+    const shortLabel = weapon === 'shotgun' ? 'E'
+                     : weapon === 'smg' ? 'M'
+                     : weapon === 'rifle' ? 'R' : 'P';
     weaponSwitchLabel.textContent = shortLabel;
     const mobileLabel = document.getElementById('weaponSwitchLabelMobile');
     if (mobileLabel) mobileLabel.textContent = shortLabel;
+
+    // La Arpía: si el jugador acaba de cambiar justo al arma que pedía el
+    // icono, el bloqueo se libera en el acto — es la recompensa por
+    // hacerle caso. Se revisa acá porque TODOS los caminos de cambio de
+    // arma (rueda, teclas 1/2/3, botón táctil) pasan por esta función.
+    if (typeof arpiaTargetWeapon !== 'undefined' && arpiaTargetWeapon !== null
+        && weapon === arpiaTargetWeapon){
+      arpiaLockedWeapon = null;
+      arpiaTargetWeapon = null;
+      arpiaLockOwner = null;
+    }
+    if (weaponVal) weaponVal.classList.toggle('weapon-locked',
+      typeof arpiaLockedWeapon !== 'undefined' && arpiaLockedWeapon === weapon);
   }
 
   // ---- feedback visual de rango: el contador de munición cambia de color
@@ -277,18 +404,34 @@ let hasShotgun = false, hasSMG = false;
     }
   }
 
+  // el rifle gasta 2 como la escopeta: pega el doble que la pistola por
+  // disparo, así que si costara 1 el cargador rendiría demasiado y no
+  // habría ninguna decisión que tomar al apretar el gatillo.
   function ammoCostFor(w){
-    return w === 'shotgun' ? 2 : 1;
+    return (w === 'shotgun' || w === 'rifle') ? 2 : 1;
   }
 
   function performFire(){
+    // La Arpía bloqueó esta arma: no dispara ni gasta munición hasta que
+    // el jugador cambie a la que ella marcó (el icono sobre su cabeza).
+    // El "clic" de atascado suena a lo sumo cada 0.35s, no en cada intento.
+    if (typeof arpiaLockedWeapon !== 'undefined' && arpiaLockedWeapon === weapon){
+      fireCd = 0.12;
+      if (arpiaJamClickCd <= 0){
+        arpiaJamClickCd = 0.35;
+        if (typeof playClickSound === 'function') playClickSound();
+      }
+      return;
+    }
     const cost = ammoCostFor(weapon);
     if (ammo < cost || reloading) return;
 
     const dist = closestZombieDist();
     const stats = getWeaponStats(weapon, dist);
     const upgBulletSpeed = (typeof UPG !== 'undefined') ? UPG.bulletSpeedMult() : 1;
-    const pierceLeft = (typeof UPG !== 'undefined') ? UPG.pierceCount() : 0;
+    // penetración de la mejora + la innata del rifle (ver RIFLE_PIERCE)
+    const pierceUpg = (typeof UPG !== 'undefined') ? UPG.pierceCount() : 0;
+    const pierceLeft = pierceUpg + (weapon === 'rifle' ? RIFLE_PIERCE : 0);
 
     fireCd = stats.fireRate;
     ammo -= cost;
@@ -313,7 +456,7 @@ let hasShotgun = false, hasSMG = false;
         damage: stats.damage,      // multiplicador de ZONA (ver WEAPON_RANGES arriba)
         knockback: stats.knockback,
         wep: weapon,                // categoría de arma — la lee enemies.js y bosses.js
-        pierceLeft                  // penetración de UPG.pierceCount(), 0 si no hay mejora
+        pierceLeft                  // mejora de perforación + innata del rifle
       };
       bullets.push(bullet);
       firedThisShot.push(bullet);
@@ -324,6 +467,7 @@ let hasShotgun = false, hasSMG = false;
 
 function updateFiring(dt){
     if (fireCd > 0) fireCd -= dt;
+    if (arpiaJamClickCd > 0) arpiaJamClickCd -= dt;
     if (firing && fireCd <= 0) {
       // si no alcanza para el próximo disparo de esta arma (ej. escopeta
       // con 1 bala y costo 2), nunca se llega a ammo<=0 dentro de
@@ -352,5 +496,24 @@ function updateBulletsMovement(dt){
       b.x += b.vx*dt;
       b.y += b.vy*dt;
     });
+
+    // ---- techo del primer piso (capítulo 2) ----
+    // En la calle las balas se pierden hacia el cielo, pero en un pasillo de
+    // hospital hay losa encima: se quedan en el techo. La cota la da
+    // techoPrimerPiso() (renderer.js), la misma que usa la pared, para que no
+    // puedan discrepar. Se marca la bala muerta y se deja una chispa, así se
+    // lee como un impacto y no como que se desvanece sin más.
+    if (typeof enHospital === 'function' && enHospital() && typeof techoPrimerPiso === 'function'){
+      const techo = techoPrimerPiso();
+      bullets.forEach(b => {
+        if (!b.dead && b.y <= techo){
+          b.y = techo;
+          b.dead = true;
+          if (typeof spawnParticles === 'function') spawnParticles(b.x, techo + 2, '#cfd8cf', 3, 70);
+        }
+      });
+    }
+
     compact(bullets, b => b.x > camX-100 && b.x < camX+W+100 && b.y > -80 && b.y < H+80 && !b.dead);
 }
+

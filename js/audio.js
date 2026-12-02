@@ -57,6 +57,14 @@
   function playShotSound(){
     if (weapon === 'shotgun') { playNoise(0.14, 0.32, 1400); playTone(110, 40, 0.12, 'triangle', 0.28); }
     else if (weapon === 'smg') { playNoise(0.05, 0.15, 3600); playTone(180, 90, 0.05, 'triangle', 0.14); }
+    // rifle: chasquido seco y agudo primero, y detrás la cola grave que
+    // rebota por el pasillo. Tiene que sonar a UN disparo importante, no a
+    // uno más de la ráfaga — el arma dispara cada medio segundo.
+    else if (weapon === 'rifle') {
+      playNoise(0.04, 0.30, 5200);
+      playNoise(0.26, 0.22, 900);
+      playTone(90, 38, 0.22, 'triangle', 0.30);
+    }
     else { playNoise(0.07, 0.2, 2800); playTone(140, 60, 0.07, 'triangle', 0.2); }
   }
 
@@ -81,6 +89,9 @@
 
   function playDashSound(){ playNoise(0.18, 0.16, 2200); }
 
+  // silbido corto del brazo al soltar la granada o el molotov
+  function playThrowSound(){ playNoise(0.14, 0.1, 1700); playTone(500, 260, 0.1, 'triangle', 0.05); }
+
   function playHurtSound(){ playTone(180, 60, 0.18, 'sawtooth', 0.16); }
 
   function playDeathSound(){ playNoise(0.1, 0.14, 900); }
@@ -90,6 +101,13 @@
   function playWaveSound(){ playTone(220, 440, 0.25, 'triangle', 0.1); }
 
   function playRoarSound(){ playNoise(0.35, 0.2, 700); playTone(90, 50, 0.35, 'sawtooth', 0.16); }
+
+  // ---- La Arpía: dos gritos distintos, para que se puedan distinguir sin
+  // mirar la pantalla — el de bloqueo es agudo y corto, el de bufo es más
+  // grave y largo, como una orden hacia la horda ----
+  function playArpiaScreamSound(){ playNoise(0.3, 0.22, 3400); playTone(1500, 480, 0.32, 'sawtooth', 0.12); }
+
+  function playArpiaBuffSound(){ playNoise(0.34, 0.2, 2200); playTone(900, 200, 0.4, 'sawtooth', 0.14); }
 
   function playFireballSound(){ playNoise(0.12, 0.18, 1800); playTone(160, 70, 0.12, 'triangle', 0.15); }
 

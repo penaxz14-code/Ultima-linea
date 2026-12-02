@@ -15,17 +15,36 @@ const TREE_PALETTE = {
   blood: '#7a1414', bloodDark: '#3a0808'
 };
 
-const SIGN_PALETTE = {
+// carteles de calle (capítulo 1, amarillos) y de hospital (capítulo 2,
+// verdes) — se elige el juego correcto en signRows()/drawSigns() según
+// enHospital(), nunca se sobrescriben entre sí.
+const CITY_SIGN_PALETTE = {
   K: '#0a0a0a', Y: '#8a7a1c', n: '#4a4010', R: '#6e1814', W: '#b8b4a8',
   pole: '#3a3a3a', poleDark: '#1c1c1c',
   b: '#7a1414', v: '#3d0a0a', h: '#080808'
 };
+const CITY_SIGN_RECT = ["KKKKKKKKKKKK","KYYYYYYYYYYK","KYYnnnnnnYYK","KYYYYYYYYYYK","KYYYnnnYYYYK","KYYYYYYYYYYK","KKKKKKKKKKKK"];
+const CITY_SIGN_DIAMOND = ["....KKK....","...KYYYK...","..KYYYYYK..","..KYYYnYYK.",".KYYYnYYYK.","..KYYYnYYK.","..KYYYYYK..","...KYYYK...","....KKK...."];
+const CITY_SIGN_STOP = ["..KKKKK..",".KRRRRRK.","KRRRRRRRK","KRRWWWRRK","KRRWWWRRK","KRRRRRRRK",".KRRRRRK.","..KKKKK.."];
+const CITY_SIGN_HEADS = [CITY_SIGN_RECT, CITY_SIGN_DIAMOND, CITY_SIGN_STOP];
 
-const SIGN_RECT = ["KKKKKKKKKKKK","KYYYYYYYYYYK","KYYnnnnnnYYK","KYYYYYYYYYYK","KYYYnnnYYYYK","KYYYYYYYYYYK","KKKKKKKKKKKK"];
-const SIGN_DIAMOND = ["....KKK....","...KYYYK...","..KYYYYYK..","..KYYYnYYK.",".KYYYnYYYK.","..KYYYnYYK.","..KYYYYYK..","...KYYYK...","....KKK...."];
-const SIGN_STOP = ["..KKKKK..",".KRRRRRK.","KRRRRRRRK","KRRWWWRRK","KRRWWWRRK","KRRRRRRRK",".KRRRRRK.","..KKKKK.."];
-const SIGN_HEADS = [SIGN_RECT, SIGN_DIAMOND, SIGN_STOP];
+const HOSP_SIGN_PALETTE = {
+  K: '#0a0a0a', Y: '#1e4a34', n: '#cfe0d0', R: '#1e4a34', W: '#cfe0d0',
+  pole: '#3a3a3a', poleDark: '#1c1c1c',
+  b: '#7a1414', v: '#3d0a0a', h: '#080808'
+};
+// carteles de señalización hospitalaria: fondo verde oscuro, "texto"
+// representado como una franja clara (no se intenta tipografía real a
+// esta escala, se lee igual como cartel de pasillo desde la distancia
+// de juego). Uno con una flecha simple, otro con la cruz médica.
+const HOSP_SIGN_RECT     = ["KKKKKKKKKKKKKK","KYYYYYYYYYYYYK","KYnnnnnnnnnnYK","KYYYYYYYYYYYYK","KYYYYnnnnYYYYK","KYYYYYYYYYYYYK","KKKKKKKKKKKKKK"];
+const HOSP_SIGN_DIAMOND   = ["KKKKKKKKKKKKKK","KYYYYYYYYYYYYK","KYY..bnnb..YYK","KYY.bnnnnb.YYK","KYY..bnnb..YYK","KYYYYYYYYYYYYK","KKKKKKKKKKKKKK"];
+const HOSP_SIGN_STOP = ["KKKKKKKKKKKKKK","KYYYYYYYYYYYYK","KYnnYYYYYYYYKK","KYYYYYYYYYYYYK","KYYYYYnnYYYYYK","KYYYYYYYYYYYYK","KKKKKKKKKKKKKK"];
+const HOSP_SIGN_HEADS = [HOSP_SIGN_RECT, HOSP_SIGN_DIAMOND, HOSP_SIGN_STOP];
 const SIGN_PX = 3.6;
+
+function signPalette(){ return enHospital() ? HOSP_SIGN_PALETTE : CITY_SIGN_PALETTE; }
+function signHeads(){ return enHospital() ? HOSP_SIGN_HEADS : CITY_SIGN_HEADS; }
 
 // =========================================================== SEÑALES ===
 // sangre sobre el cartel: un impacto y su reguero, como los autos
@@ -111,8 +130,11 @@ function spawnSigns(){
   let x = 140 + Math.random() * 160;
   while (x < WORLD_WIDTH - 120) {
     if (Math.random() < 0.72) {
-      const headIdx = Math.floor(Math.random() * SIGN_HEADS.length);
-      const head = SIGN_HEADS[headIdx];
+      const headIdx = Math.floor(Math.random() * CITY_SIGN_HEADS.length);
+      // sólo hace falta la FORMA para calcular el desgaste (agujeros,
+      // bordes rotos); el tamaño es igual en el juego de ciudad y en
+      // el de hospital, así que cualquiera de los dos sirve acá
+      const head = CITY_SIGN_HEADS[headIdx];
       const knocked = Math.random() < 0.25;
       const poleH = 46 + Math.random() * 30;
       signs.push({
@@ -129,13 +151,13 @@ function spawnSigns(){
 }
 
 function signRows(s){
-  const head = SIGN_HEADS[s.headIdx];
+  const head = signHeads()[s.headIdx];
   return s.damage.length ? applyOverlay(head, s.damage) : head;
 }
 
 function drawSigns(){
   signs.forEach(s => {
-    const headH = SIGN_HEADS[s.headIdx].length * SIGN_PX;
+    const headH = signHeads()[s.headIdx].length * SIGN_PX;
     if (s.x < camX - 60 || s.x > camX + W + 60) return;
 
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -147,13 +169,13 @@ function drawSigns(){
     ctx.translate(s.x, groundY);
     ctx.rotate(s.bent);
     // poste
-    ctx.fillStyle = SIGN_PALETTE.poleDark;
+    ctx.fillStyle = signPalette().poleDark;
     ctx.fillRect(-2, -s.poleH, 4, s.poleH);
-    ctx.fillStyle = SIGN_PALETTE.pole;
+    ctx.fillStyle = signPalette().pole;
     ctx.fillRect(-2, -s.poleH, 1.5, s.poleH);
     // cabeza de la señal
     ctx.translate(0, -s.poleH);
-    drawSpriteCached(`sign_${s.headIdx}_${s.damage.map(d=>d.join('')).join('_')}`, () => signRows(s), SIGN_PALETTE, SIGN_PX, s.flip);
+    drawSpriteCached(`sign_${enHospital()?'h':'c'}_${s.headIdx}_${s.damage.map(d=>d.join('')).join('_')}`, () => signRows(s), signPalette(), SIGN_PX, s.flip);
     ctx.restore();
   });
 }
@@ -600,6 +622,24 @@ function updateScenery2(dt){
   // (se deja la función por si en el futuro se anima algo con estado)
 }
 
+let hospProps = [];
+function spawnHospProps(){
+  hospProps = [];
+  // mostrador de recepción: una sola vez, cerca del arranque del
+  // capítulo — es el elemento más grande y reconocible de la
+  // referencia, no tiene sentido repetirlo por todo el mapa
+  hospProps.push({ kind:'recepcion', x: 420 });
+  // cartelera, cortina y estación de enfermería (un mostrador más chico
+  // que sí se repite), repartidas con más frecuencia
+  let x = 700 + Math.random()*200;
+  while (x < WORLD_WIDTH - 150){
+    const r = Math.random();
+    const kind = r < 0.36 ? 'cartelera' : (r < 0.68 ? 'cortina' : 'estacion');
+    hospProps.push({ kind, x, flip: Math.random() < 0.5 });
+    x += 260 + Math.random()*260;
+  }
+}
+
 function spawnScenery(){
   spawnFences();
   spawnTrees();
@@ -607,17 +647,166 @@ function spawnScenery(){
   spawnFlotsam();
   spawnBushes();
   spawnGroundTufts();
+  spawnHospProps();
+}
+
+// ---- mostrador de RECEPCIÓN: el elemento más grande y reconocible de
+// la referencia — cuerpo de madera, monitor, papeles y la cruz médica
+// en el panel frontal ----
+function drawRecepcion(x){
+  if (x < camX - 90 || x > camX + W + 90) return;
+  const gy = groundY;
+  ctx.save();
+  ctx.translate(x, gy);
+
+  // sombra de contacto
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath(); ctx.ellipse(0, 1, 46, 5, 0, 0, Math.PI*2); ctx.fill();
+
+  // cuerpo del mostrador
+  ctx.fillStyle = '#5a4632';
+  ctx.fillRect(-44, -34, 88, 34);
+  ctx.fillStyle = '#6d5640';
+  ctx.fillRect(-44, -34, 88, 5);
+  // panel frontal, más oscuro
+  ctx.fillStyle = '#3d3122';
+  ctx.fillRect(-40, -27, 80, 24);
+  // cruz médica blanca con cruz roja, como en la referencia
+  ctx.fillStyle = '#dcd6c4';
+  ctx.fillRect(-16, -22, 32, 16);
+  ctx.fillStyle = '#a8322a';
+  ctx.fillRect(-11, -19, 22, 4);
+  ctx.fillRect(-3, -21, 6, 10);
+
+  // superficie superior con desnivel hacia el fondo (perspectiva simple)
+  ctx.fillStyle = '#736049';
+  ctx.beginPath();
+  ctx.moveTo(-44,-34); ctx.lineTo(44,-34); ctx.lineTo(38,-42); ctx.lineTo(-38,-42);
+  ctx.closePath(); ctx.fill();
+
+  // monitor
+  ctx.fillStyle = '#1c1e1a';
+  ctx.fillRect(6, -60, 16, 12);
+  ctx.fillRect(11, -48, 6, 4);
+  ctx.fillStyle = '#3d5a4a';
+  ctx.fillRect(8, -58, 12, 8);
+  // papeles y carpeta
+  ctx.fillStyle = '#c9c2a8';
+  ctx.fillRect(-30, -40, 12, 8);
+  ctx.fillStyle = '#8a7a5c';
+  ctx.fillRect(-28, -38, 8, 5);
+  // manchas de sangre sobre el mostrador, como en la referencia
+  ctx.fillStyle = 'rgba(90,14,16,0.5)';
+  ctx.beginPath(); ctx.ellipse(-20,-30,5,3,0.3,0,Math.PI*2); ctx.fill();
+  ctx.fillRect(24,-36,2,10);
+
+  ctx.restore();
+}
+
+// ---- CARTELERA de corcho con papeles clavados ----
+function drawCartelera(x, flip){
+  if (x < camX - 40 || x > camX + W + 40) return;
+  const gy = groundY - 130;
+  ctx.save();
+  ctx.translate(x, gy);
+  if (flip) ctx.scale(-1,1);
+
+  ctx.fillStyle = '#2a2118';
+  ctx.fillRect(-16, -20, 32, 40);
+  ctx.fillStyle = '#8a6a42';
+  ctx.fillRect(-14, -18, 28, 36);
+  // papeles de colores clavados, posiciones fijas (no aleatorias por
+  // frame — si no, titilarían como ruido)
+  const papeles = [[-9,-11,'#cfc9a8'],[3,-9,'#b8cfd4'],[-6,2,'#cfc9a8'],[5,6,'#d4b8b8'],[-2,-14,'#cfc9a8']];
+  papeles.forEach(([px,py,c]) => { ctx.fillStyle=c; ctx.fillRect(px,py,7,7); });
+  ctx.restore();
+}
+
+// ---- CORTINA de separación, verde translúcida, colgada de un riel ----
+function drawCortina(x){
+  if (x < camX - 40 || x > camX + W + 40) return;
+  const gy = groundY;
+  const alto = 150;
+  ctx.save();
+  ctx.translate(x, gy);
+  // riel
+  ctx.fillStyle = '#4a4f48';
+  ctx.fillRect(-30, -alto-6, 60, 3);
+  // ganchos
+  ctx.fillStyle = '#2a2f2b';
+  for (let gx=-26; gx<=26; gx+=8) ctx.fillRect(gx, -alto-4, 2, 5);
+  // tela, en pliegues verticales alternados (dos tonos) para que se
+  // lea como tela y no como un rectángulo plano
+  for (let i=-28; i<28; i+=7){
+    ctx.fillStyle = (i/7)%2===0 ? 'rgba(90,140,120,0.55)' : 'rgba(70,115,98,0.55)';
+    ctx.fillRect(i, -alto, 7, alto);
+  }
+  ctx.fillStyle = 'rgba(40,70,58,0.4)';
+  ctx.fillRect(-30, -8, 60, 8);
+  ctx.restore();
+}
+
+// ---- ESTACIÓN DE ENFERMERÍA: mostrador chico que se repite, distinto
+// del de recepción — sin monitor ni cruz grande, con carpeta y una
+// lámpara de cuello flexible ----
+function drawEstacion(x, flip){
+  if (x < camX - 40 || x > camX + W + 40) return;
+  const gy = groundY;
+  ctx.save();
+  ctx.translate(x, gy);
+  if (flip) ctx.scale(-1,1);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath(); ctx.ellipse(0, 1, 28, 4, 0, 0, Math.PI*2); ctx.fill();
+
+  ctx.fillStyle = '#4a5650';
+  ctx.fillRect(-26, -30, 52, 30);
+  ctx.fillStyle = '#5c6a63';
+  ctx.fillRect(-26, -30, 52, 4);
+  ctx.fillStyle = '#33403a';
+  ctx.fillRect(-22, -24, 44, 20);
+  // carpeta y bandeja
+  ctx.fillStyle = '#8a7a5c';
+  ctx.fillRect(-14, -22, 14, 3);
+  ctx.fillStyle = '#c9c2a8';
+  ctx.fillRect(4, -22, 10, 6);
+  // lámpara de cuello flexible
+  ctx.strokeStyle = '#3a3f3a'; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(-20,-30); ctx.lineTo(-20,-42); ctx.lineTo(-8,-46);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(214,232,220,0.55)';
+  ctx.beginPath(); ctx.ellipse(-6,-46,4,3,0,0,Math.PI*2); ctx.fill();
+  // mancha de sangre
+  ctx.fillStyle = 'rgba(90,14,16,0.45)';
+  ctx.fillRect(10,-26,2,8);
+
+  ctx.restore();
+}
+
+function drawHospProps(){
+  hospProps.forEach(p => {
+    if (p.kind === 'recepcion') drawRecepcion(p.x);
+    else if (p.kind === 'cartelera') drawCartelera(p.x, p.flip);
+    else if (p.kind === 'cortina') drawCortina(p.x);
+    else if (p.kind === 'estacion') drawEstacion(p.x, p.flip);
+  });
 }
 
 function drawScenery(){
-  // la cerca corre detrás de todo lo demás del sub-fondo
+  // la cerca corre detrás de todo lo demás del sub-fondo — funciona
+  // igual de bien como baranda de pasillo de hospital, no hizo falta
+  // tocarla
   drawFences();
-  drawTrees();
   drawSigns();
   drawFlotsam();
-  drawBushes();
-  // los matojos van al final: crecen pegados al borde del asfalto, por
-  // delante del resto del decorado. spawnGroundTufts() ya los generaba,
-  // pero nadie los dibujaba y el array quedaba invisible.
-  drawGroundTufts();
+  if (enHospital()) {
+    drawHospProps();
+  } else {
+    // árboles muertos, arbustos y matojos de pasto: sólo tienen
+    // sentido en la calle del capítulo 1
+    drawTrees();
+    drawBushes();
+    drawGroundTufts();
+  }
 }
